@@ -38,3 +38,13 @@ create table ref."null_label"
 
 insert into ref."null_label" ("id", "id_name", "label")
 values (3, 'trois', NULL);
+
+-- an id that fits a Go int but not the int32 of a proto enum value
+create table ref."big_type"
+(
+    "id"    bigint primary key,
+    "label" text
+);
+
+insert into ref."big_type" ("id", "label")
+values (2147483648, 'big');

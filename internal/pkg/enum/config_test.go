@@ -67,6 +67,39 @@ label = "name"
 		}
 	})
 
+	const protoEntry = "[[enum]]\ntable = \"t_one\"\nid = \"id\"\nlabel = \"label\"\n"
+
+	t.Run("no proto table", func(t *testing.T) {
+		got, err := LoadConfig(writeConfig(t, "output = \"ref\"\n"+protoEntry))
+		if err != nil {
+			t.Fatalf("LoadConfig() error = %v", err)
+		}
+		if got.Proto != nil {
+			t.Errorf("Proto = %+v, want nil", got.Proto)
+		}
+	})
+
+	t.Run("proto table", func(t *testing.T) {
+		got, err := LoadConfig(writeConfig(t, "output = \"ref\"\n[proto]\noutput = \"../contracts/proto/x/v1\"\npackage = \"x.v1\"\ngo_package = \"example.com/x/v1;xv1\"\n"+protoEntry))
+		if err != nil {
+			t.Fatalf("LoadConfig() error = %v", err)
+		}
+		want := &ProtoConfig{Output: "../contracts/proto/x/v1", Package: "x.v1", GoPackage: "example.com/x/v1;xv1"}
+		if !reflect.DeepEqual(got.Proto, want) {
+			t.Errorf("Proto = %+v, want %+v", got.Proto, want)
+		}
+	})
+
+	t.Run("go_package is optional", func(t *testing.T) {
+		got, err := LoadConfig(writeConfig(t, "output = \"ref\"\n[proto]\noutput = \"p\"\npackage = \"x.v1\"\n"+protoEntry))
+		if err != nil {
+			t.Fatalf("LoadConfig() error = %v", err)
+		}
+		if got.Proto == nil || got.Proto.GoPackage != "" {
+			t.Errorf("Proto = %+v, want an empty GoPackage", got.Proto)
+		}
+	})
+
 	t.Run("missing file", func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "nope.toml")
 		_, err := LoadConfig(file)
@@ -100,6 +133,9 @@ label = "name"
 			"output = \"ref\"\n[[enum]]\ntable = \"public.status\"\nid = \"id\"\nlabel = \"l\"\n[[enum]]\ntable = \"core.status\"\nid = \"id\"\nlabel = \"l\"\n",
 			[]string{"status", "same package"},
 		},
+		{"empty proto table", "output = \"ref\"\n[proto]\n" + entry, []string{"proto: output is required"}},
+		{"proto table without package", "output = \"ref\"\n[proto]\noutput = \"p\"\n" + entry, []string{"proto: package is required"}},
+		{"unknown proto key", "output = \"ref\"\n[proto]\noutput = \"p\"\npackage = \"x.v1\"\npakage = \"x\"\n" + entry, []string{"unknown key", "pakage"}},
 		{"same table twice", "output = \"ref\"\n" + entry + entry, []string{"evenementtype", "same package"}},
 	}
 

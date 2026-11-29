@@ -14,8 +14,21 @@ type Config struct {
 	// Output is the directory the packages are written in,
 	// relative to the working directory.
 	Output string `toml:"output"`
+	// Proto is the optional [proto] table; nil: no proto file is written.
+	Proto *ProtoConfig `toml:"proto"`
 	// Enums lists the lookup tables to generate an enum for.
 	Enums []Entry `toml:"enum"`
+}
+
+// ProtoConfig is the optional [proto] table: where and how the proto enums are written.
+type ProtoConfig struct {
+	// Output is the directory the files are written in,
+	// relative to the working directory.
+	Output string `toml:"output"`
+	// Package is the proto package, e.g. "x.v1".
+	Package string `toml:"package"`
+	// GoPackage is written as the go_package file option when set.
+	GoPackage string `toml:"go_package"`
 }
 
 // LoadConfig reads and validates the TOML file at path.
@@ -74,6 +87,15 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s and %s give the same package %s", other, e.Table, e.Package())
 		}
 		packages[e.Package()] = e.Table
+	}
+
+	if c.Proto != nil {
+		switch {
+		case c.Proto.Output == "":
+			return errors.New("proto: output is required")
+		case c.Proto.Package == "":
+			return errors.New("proto: package is required")
+		}
 	}
 
 	return nil

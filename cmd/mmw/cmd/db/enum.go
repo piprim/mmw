@@ -13,7 +13,8 @@ func NewEnumCmd() *cobra.Command {
 		Short: "Generate go-enum source files from the rows of lookup tables",
 		Long: `Reads the lookup tables of a config file and writes one Go package per table,
 holding a go-enum source file with one value per row. Run go generate on the
-output directory afterwards. See internal/pkg/enum/README.md.`,
+output directory afterwards. With a [proto] table in the config file, also
+writes one proto enum file per table. See internal/pkg/enum/README.md.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			opts.Stdout = cmd.OutOrStdout()

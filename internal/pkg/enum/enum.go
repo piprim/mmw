@@ -31,9 +31,10 @@ func Run(ctx context.Context, opts *Options) error {
 }
 
 // Generate writes one go-enum source file per entry of cfg:
-// <cfg.Output>/<pkg>/<pkg>.go. It only reads the database. Every file is built
-// before any is written: if one table fails, nothing is written.
-// summary receives one line per file and may be nil.
+// <cfg.Output>/<pkg>/<pkg>.go, and with cfg.Proto one proto enum file per
+// entry: <cfg.Proto.Output>/ref_<table>.proto. It only reads the database.
+// Every file is built before any is written: if one table fails, nothing is
+// written. summary receives one line per file and may be nil.
 func Generate(ctx context.Context, url string, cfg Config, summary io.Writer) error {
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("enum: %w", err)
@@ -44,29 +45,52 @@ func Generate(ctx context.Context, url string, cfg Config, summary io.Writer) er
 	}
 	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 
-	sources := make([][]byte, len(cfg.Enums))
+	tables := make([][]Row, len(cfg.Enums))
 	for i, e := range cfg.Enums {
-		rows, err := read(ctx, conn, e)
-		if err != nil {
-			return err
-		}
-		if sources[i], err = Render(e, rows); err != nil {
+		if tables[i], err = read(ctx, conn, e); err != nil {
 			return err
 		}
 	}
 
+	return write(cfg, tables, summary)
+}
+
+// generated is a file to write and the table it comes from.
+type generated struct {
+	path, table string
+	content     []byte
+}
+
+// write renders the files of cfg from tables, the rows of each entry in the
+// order of cfg.Enums, then writes them. Nothing is written if a render fails.
+func write(cfg Config, tables [][]Row, summary io.Writer) error {
+	var files []generated
 	for i, e := range cfg.Enums {
-		dir := filepath.Join(cfg.Output, e.Package())
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("%s: %w", e.Table, err)
+		src, err := Render(e, tables[i])
+		if err != nil {
+			return err
 		}
-		file := filepath.Join(dir, e.Package()+".go")
-		//nolint:gosec // G306: generated Go source, readable like any source file.
-		if err := os.WriteFile(file, sources[i], 0o644); err != nil {
-			return fmt.Errorf("%s: %w", e.Table, err)
+		files = append(files, generated{filepath.Join(cfg.Output, e.Package(), e.Package()+".go"), e.Table, src})
+
+		if cfg.Proto == nil {
+			continue
+		}
+		if src, err = RenderProto(e, *cfg.Proto, tables[i]); err != nil {
+			return err
+		}
+		files = append(files, generated{filepath.Join(cfg.Proto.Output, e.ProtoFile()), e.Table, src})
+	}
+
+	for _, f := range files {
+		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
+			return fmt.Errorf("%s: %w", f.table, err)
+		}
+		//nolint:gosec // G306: generated source, readable like any source file.
+		if err := os.WriteFile(f.path, f.content, 0o644); err != nil {
+			return fmt.Errorf("%s: %w", f.table, err)
 		}
 		if summary != nil {
-			fmt.Fprintf(summary, "generated %s from %s\n", file, e.Table)
+			fmt.Fprintf(summary, "generated %s from %s\n", f.path, f.table)
 		}
 	}
 

@@ -261,3 +261,59 @@ func TestGenerate_Errors(t *testing.T) {
 		})
 	}
 }
+
+func TestGenerate_Proto(t *testing.T) {
+	ctx := context.Background()
+	bigType := Entry{Table: "ref.big_type", ID: "id", Label: "label"}
+	withProto := func(t *testing.T, entries ...Entry) Config {
+		t.Helper()
+		c := cfg(t, entries...)
+		// The proto directory does not exist yet: Generate creates it.
+		c.Proto = &ProtoConfig{Output: filepath.Join(t.TempDir(), "x", "v1"), Package: "x.v1"}
+
+		return c
+	}
+
+	t.Run("writes one proto file per table next to the Go one", func(t *testing.T) {
+		c := withProto(t, Entry{Table: "ref.event_type", ID: "id", Label: "sid", Comment: "label"})
+		var out strings.Builder
+		if err := Generate(ctx, testDSN, c, &out); err != nil {
+			t.Fatalf("Generate() error = %v", err)
+		}
+		file := filepath.Join(c.Proto.Output, "ref_event_type.proto")
+		generated := readFile(t, file)
+		for _, want := range []string{
+			"enum EventType {\n  EVENT_TYPE_UNSPECIFIED = 0;\n",
+			"  // RDV d'estimation\n  EVENT_TYPE_R1 = 1;\n",
+			"  // Événement d’entreprise\n  EVENT_TYPE_COMPANY_EVENT = 17;\n",
+		} {
+			if !strings.Contains(generated, want) {
+				t.Errorf("proto file does not contain %q:\n%s", want, generated)
+			}
+		}
+		readFile(t, filepath.Join(c.Output, "eventtype", "eventtype.go"))
+		if !strings.Contains(out.String(), file) {
+			t.Errorf("summary %q does not name %s", out.String(), file)
+		}
+	})
+
+	t.Run("a proto error on the second table writes nothing", func(t *testing.T) {
+		c := withProto(t, eventType, bigType)
+		err := Generate(ctx, testDSN, c, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "int32") {
+			t.Fatalf("Generate() error = %v, want an int32 error", err)
+		}
+		if written, _ := os.ReadDir(c.Output); len(written) != 0 {
+			t.Errorf("output dir holds %d entries, want none", len(written))
+		}
+		if _, err := os.Stat(c.Proto.Output); err == nil {
+			t.Error("the proto directory was created although a table failed")
+		}
+	})
+
+	t.Run("the same tables without proto are valid", func(t *testing.T) {
+		if err := Generate(ctx, testDSN, cfg(t, eventType, bigType), io.Discard); err != nil {
+			t.Fatalf("Generate() error = %v", err)
+		}
+	})
+}
