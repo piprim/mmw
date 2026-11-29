@@ -86,6 +86,35 @@ func TestWrite(t *testing.T) {
 		}
 	})
 
+	// Proto enum values share the scope of the package: buf rejects the pair.
+	vente := Entry{Table: "ref.vente", ID: "id", Label: "sid"}
+	venteEtape := Entry{Table: "ref.vente_etape", ID: "id", Label: "sid"}
+	clash := [][]Row{{row(1, "etape foo")}, {row(1, "foo")}}
+
+	t.Run("two tables giving the same proto value write nothing", func(t *testing.T) {
+		c := withProto(t, vente, venteEtape)
+		err := write(c, clash, nil)
+		if err == nil {
+			t.Fatal("write() error = nil, want an error")
+		}
+		for _, s := range []string{"ref.vente", "ref.vente_etape", "VENTE_ETAPE_FOO"} {
+			if !strings.Contains(err.Error(), s) {
+				t.Errorf("error %q does not contain %q", err, s)
+			}
+		}
+		if exists(c.Output) || exists(c.Proto.Output) {
+			t.Error("files were written although two tables clash")
+		}
+	})
+
+	t.Run("the clashing tables without proto are valid", func(t *testing.T) {
+		c := withProto(t, vente, venteEtape)
+		c.Proto = nil
+		if err := write(c, clash, nil); err != nil {
+			t.Fatalf("write() error = %v", err)
+		}
+	})
+
 	t.Run("the same tables without proto are valid", func(t *testing.T) {
 		c := withProto(t, entry, big)
 		c.Proto = nil

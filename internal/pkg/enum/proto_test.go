@@ -86,9 +86,13 @@ func TestRenderProto(t *testing.T) {
 
 	t.Run("row 0 is the zero value", func(t *testing.T) {
 		got := renderProto(t, zero, protoCfg, row(0, "dossier saisie"), row(1100, "dossier créé"))
-		want := "  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX\n  // dossier saisie\n  EVENT_TYPE_DOSSIER_SAISIE = 0;\n"
+		want := "enum EventType {\n  // dossier saisie\n  EVENT_TYPE_DOSSIER_SAISIE = 0;\n"
 		if !strings.Contains(got, want) {
 			t.Errorf("RenderProto() =\n%s\nwant it to contain\n%s", got, want)
+		}
+		// A lint directive here would become the doc comment of the generated constant.
+		if strings.Contains(got, "buf:lint") {
+			t.Errorf("RenderProto() writes a lint directive:\n%s", got)
 		}
 		if strings.Contains(got, "UNSPECIFIED") {
 			t.Errorf("RenderProto() adds UNSPECIFIED next to a row 0:\n%s", got)

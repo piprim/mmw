@@ -65,6 +65,7 @@ type generated struct {
 // order of cfg.Enums, then writes them. Nothing is written if a render fails.
 func write(cfg Config, tables [][]Row, summary io.Writer) error {
 	var files []generated
+	protoValues := make(map[string]string) // value name -> table
 	for i, e := range cfg.Enums {
 		src, err := Render(e, tables[i])
 		if err != nil {
@@ -75,8 +76,15 @@ func write(cfg Config, tables [][]Row, summary io.Writer) error {
 		if cfg.Proto == nil {
 			continue
 		}
-		if src, err = RenderProto(e, *cfg.Proto, tables[i]); err != nil {
+		var values []string
+		if src, values, err = protoSource(e, *cfg.Proto, tables[i]); err != nil {
 			return err
+		}
+		for _, v := range values {
+			if other, ok := protoValues[v]; ok {
+				return fmt.Errorf("%s and %s give the same proto value %s", other, e.Table, v)
+			}
+			protoValues[v] = e.Table
 		}
 		files = append(files, generated{filepath.Join(cfg.Proto.Output, e.ProtoFile()), e.Table, src})
 	}

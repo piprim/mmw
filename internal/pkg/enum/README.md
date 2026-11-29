@@ -124,15 +124,29 @@ enum EvenementType {
   a cast converts one enum into the other.
 - **Zero value.** proto3 wants a first value of 0. When no row has id 0,
   `<TABLE>_UNSPECIFIED = 0` is added. When a row has id 0 (`allow_zero`), that
-  row is the zero value, under a `// buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX`
-  comment: a message field carrying such an enum must be `optional` to tell
-  "not set" from that row.
+  row is the zero value: a message field carrying such an enum must be
+  `optional` to tell "not set" from that row. buf's `ENUM_ZERO_VALUE_SUFFIX`
+  rule rejects such a zero value, so except the file in `buf.yaml`:
+
+  ```yaml
+  lint:
+    ignore_only:
+      ENUM_ZERO_VALUE_SUFFIX:
+        - proto/x/v1/ref_<table>.proto
+  ```
+
+  Lint with `buf lint` from the directory of `buf.yaml`: `buf lint <module
+  directory>` ignores its `lint` section. A `// buf:lint:ignore` comment is not written: it would become the doc
+  comment of the generated constant.
 - **Comment.** Each value is preceded by the text of the `comment` column, or
   of the `label` column when the entry has no `comment`, on one line. A NULL or
   blank text adds nothing. buf copies it into the generated code.
 
-Two more errors stop the generation, only with `[proto]`: an id above the
-int32 range, and a row named `unspecified` while `…_UNSPECIFIED` is added.
+Three more errors stop the generation, only with `[proto]`: an id above the
+int32 range, a row named `unspecified` while `…_UNSPECIFIED` is added, and two
+tables giving the same value name (table `vente` with a row `etape foo` and
+table `vente_etape` with a row `foo`): the values of every enum share the scope
+of the proto package.
 
 The file of an entry removed from the config is not deleted. A deleted or
 renamed row simply changes the file: nothing is `reserved`, and it is

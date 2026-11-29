@@ -17,6 +17,14 @@ func (e Entry) ProtoFile() string {
 // RenderProto returns the proto enum file for e. rows must be ordered by id
 // and already accepted by Render: only the proto-specific checks are made here.
 func RenderProto(e Entry, p ProtoConfig, rows []Row) ([]byte, error) {
+	src, _, err := protoSource(e, p, rows)
+
+	return src, err
+}
+
+// protoSource is RenderProto, also returning the value names it wrote: they
+// share the scope of the proto package, so write checks them across tables.
+func protoSource(e Entry, p ProtoConfig, rows []Row) (src []byte, values []string, err error) {
 	prefix := strings.ToUpper(e.Name()) + "_"
 	hasZero := len(rows) > 0 && rows[0].ID.Int64 == 0
 
@@ -29,27 +37,24 @@ func RenderProto(e Entry, p ProtoConfig, rows []Row) ([]byte, error) {
 	fmt.Fprintf(&b, "// %s is a row of %s.%s.\nenum %s {\n", e.TypeName(), e.Schema(), e.Name(), e.TypeName())
 	if !hasZero {
 		// proto3 wants a first value of 0; no row holds it.
-		fmt.Fprintf(&b, "  %s%s = 0;\n", prefix, strings.ToUpper(unspecified))
+		values = append(values, prefix+strings.ToUpper(unspecified))
+		fmt.Fprintf(&b, "  %s = 0;\n", values[0])
 	}
 
 	for _, r := range rows {
 		id := r.ID.Int64
 		if id > math.MaxInt32 {
-			return nil, fmt.Errorf("%s: id %d does not fit the int32 of a proto enum value", e.Table, id)
+			return nil, nil, fmt.Errorf("%s: id %d does not fit the int32 of a proto enum value", e.Table, id)
 		}
 		name, err := CleanName(r.Label.String)
 		if err != nil {
-			return nil, fmt.Errorf("%s: id %d, label %q: %w", e.Table, id, r.Label.String, err)
+			return nil, nil, fmt.Errorf("%s: id %d, label %q: %w", e.Table, id, r.Label.String, err)
 		}
 		stem := strings.TrimSuffix(name, "_ID")
 		if stem == unspecified && !hasZero {
-			return nil, fmt.Errorf("%s: id %d is named like the %sUNSPECIFIED value added for 0", e.Table, id, prefix)
+			return nil, nil, fmt.Errorf("%s: id %d is named like the %sUNSPECIFIED value added for 0", e.Table, id, prefix)
 		}
 
-		if id == 0 {
-			// The row is the zero value: buf would want it named _UNSPECIFIED.
-			b.WriteString("  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX\n")
-		}
 		text := r.Label.String
 		if e.Comment != "" {
 			text = r.Comment.String
@@ -58,9 +63,10 @@ func RenderProto(e Entry, p ProtoConfig, rows []Row) ([]byte, error) {
 		if text = strings.Join(strings.Fields(text), " "); text != "" {
 			fmt.Fprintf(&b, "  // %s\n", text)
 		}
-		fmt.Fprintf(&b, "  %s%s = %d;\n", prefix, strings.ToUpper(stem), id)
+		values = append(values, prefix+strings.ToUpper(stem))
+		fmt.Fprintf(&b, "  %s = %d;\n", values[len(values)-1], id)
 	}
 	b.WriteString("}\n")
 
-	return []byte(b.String()), nil
+	return []byte(b.String()), values, nil
 }
