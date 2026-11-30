@@ -19,6 +19,7 @@ func TestRequireSecret(t *testing.T) {
 		{"placeholder in development", EnvironmentDevelopment, "rcv", nil},
 		{"placeholder in testing", EnvironmentTesting, "fake-secret", nil},
 		{"placeholder in staging", EnvironmentStaging, "rcv", ErrSecretPlaceholder},
+		{"placeholder in formation", EnvironmentFormation, "rcv", ErrSecretPlaceholder},
 		{"placeholder in production", EnvironmentProduction, "fake-secret", ErrSecretPlaceholder},
 		{"real value in production", EnvironmentProduction, "s3cr3t", nil},
 	}

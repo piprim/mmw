@@ -527,7 +527,7 @@ func TestContext_Fill_Overlays(t *testing.T) {
 		assert.True(t, errors.Is(err, ErrOverlayAmbiguous))
 	})
 
-	for _, e := range []string{"staging", "production"} {
+	for _, e := range []string{"staging", "production", "formation"} {
 		t.Run(e+" without overlay fails closed", func(t *testing.T) {
 			env(t, map[string]string{"APP_ENV": e})
 			_, err := fill(t, files(nil), "")

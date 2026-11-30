@@ -229,6 +229,23 @@ Routes available when `Config.DebugEnabled = true`:
 
 Middleware chain (outside → in): **Logger → Recovery → CORS → Mux**. The whole chain is wrapped in `h2c` for HTTP/2 cleartext support (required by Connect RPC).
 
+#### Handover (`pkg/platform/handover`) — zero-downtime binary replacement
+
+On request, the running process starts the new binary and passes it its listening sockets. It waits until the new process is ready, then drains and exits. No connection is refused at any point. Linux only: the package, and therefore `pkg/platform/server` which imports it, is meant for Linux and does not build on Windows; its tests need `/proc` and carry `//go:build linux`. A process wires it in this order:
+
+```go
+ln, _ := handover.Listen("tcp", addr)          // done by the platform server: inherits or binds
+_ = handover.WaitListeners(ctx, n)               // every server listener is registered
+ctl, _ := handover.Listen("unix", controlPath)   // control socket, inherited by the successor too
+_ = handover.Ready()                             // tells the parent (if any) we serve; closes inherited listeners nobody claimed
+err := handover.ServeControl(ctx, ctl, func(ctx context.Context) error {
+    _, err := handover.Upgrade(ctx, os.Args[0], os.Args[1:], readyTimeout)
+    return err
+}) // nil after a successful handover: drain and exit
+```
+
+`handover.RequestReload(ctx, controlPath)` is the client side (what `systemctl reload` runs). The protocol is one line each way (`reload` → `ok` or `error: …`). `handover.SdNotify(state)` writes to `$NOTIFY_SOCKET` and does nothing when that variable is unset.
+
 #### Middleware (`pkg/platform/middleware`)
 
 All middleware follows the standard `func(http.Handler) http.Handler` shape, aliased as `Middleware`. The four built-in pieces are composed by `server.NewHTTPServer` in the order shown above; modules can also apply individual middlewares directly to specific routes.

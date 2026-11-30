@@ -16,6 +16,8 @@ const (
 	EnvironmentProduction Environment = "production"
 	// EnvironmentTesting is a Environment of type testing.
 	EnvironmentTesting Environment = "testing"
+	// EnvironmentFormation is a Environment of type formation.
+	EnvironmentFormation Environment = "formation"
 )
 
 var ErrInvalidEnvironment = errors.New("not a valid Environment")
@@ -27,6 +29,7 @@ func EnvironmentValues() []Environment {
 		EnvironmentStaging,
 		EnvironmentProduction,
 		EnvironmentTesting,
+		EnvironmentFormation,
 	}
 }
 
@@ -48,6 +51,7 @@ var _EnvironmentValue = map[string]Environment{
 	"staging":     EnvironmentStaging,
 	"production":  EnvironmentProduction,
 	"testing":     EnvironmentTesting,
+	"formation":   EnvironmentFormation,
 }
 
 // ParseEnvironment attempts to convert a string to a Environment.

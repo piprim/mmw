@@ -7,12 +7,17 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/pprof"
 	"runtime/debug"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"connectrpc.com/grpcreflect"
 	pfconfig "github.com/piprim/mmw/pkg/platform/config"
+	"github.com/piprim/mmw/pkg/platform/handover"
 	"github.com/piprim/mmw/pkg/platform/middleware"
 	"github.com/rotisserie/eris"
 	"golang.org/x/net/http2"
@@ -153,36 +158,105 @@ func (s *HTTPServer) Handler() http.Handler {
 	return s.handler
 }
 
-// Start blocks until the context is canceled, then performs a graceful shutdown.
+type connKey struct{}
+
+// Start takes its listener from handover (a bind error is returned at once),
+// serves until ctx is canceled, then drains within ShutdownTimeout.
+//
+// http.Server.Shutdown closes, without answering, a connection it accepted but
+// has not read a request from yet. So the drain stops accepting first, waits
+// until every accepted connection has handed its first request to the handler
+// (or gone idle/closed), and only then calls Shutdown.
 func (s *HTTPServer) Start(ctx context.Context) error {
+	ln, err := handover.Listen("tcp", s.server.Addr)
+	if err != nil {
+		return eris.Wrap(err, "failed to listen")
+	}
+
+	// pending holds the connections accepted whose first request has not
+	// reached the handler yet. Every connection leaves it at the latest when
+	// it closes, so it stays bounded by the open connections.
+	var mu sync.Mutex
+	pending := map[net.Conn]struct{}{}
+	forget := func(c net.Conn) {
+		mu.Lock()
+		delete(pending, c)
+		mu.Unlock()
+	}
+	s.server.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		return context.WithValue(ctx, connKey{}, c)
+	}
+	s.server.ConnState = func(c net.Conn, st http.ConnState) {
+		switch st {
+		case http.StateNew:
+			mu.Lock()
+			pending[c] = struct{}{}
+			mu.Unlock()
+		case http.StateActive:
+			// Still pending: Serve drops the request if Shutdown starts
+			// between this hook and the handler.
+		default:
+			forget(c)
+		}
+	}
+	next := s.server.Handler
+	s.server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, ok := r.Context().Value(connKey{}).(net.Conn); ok {
+			forget(c)
+		}
+		next.ServeHTTP(w, r)
+	})
+
+	var closing atomic.Bool
 	errChan := make(chan error, 1)
 
-	// 1. Start the server in the background
 	go func() {
 		s.logger.Info("starting http server", "addr", s.server.Addr)
-		if err := s.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			s.logger.Error("server crashed")
-			errChan <- eris.Wrap(err, "server crashed")
+		err := s.server.Serve(ln)
+		// Serve fails with an accept error once Start closed the listener:
+		// that is the end of the accept loop, not a crash.
+		if closing.Load() || errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		} else {
+			s.logger.Error("server crashed", "error", err)
+			err = eris.Wrap(err, "server crashed")
 		}
-		close(errChan)
+		errChan <- err
 	}()
 
-	// 2. Wait for either a fatal crash OR a shutdown signal from the Runner
 	select {
 	case err := <-errChan:
-		// The server crashed on startup (e.g., port already in use)
 		return err
 
 	case <-ctx.Done():
-		// The global context was canceled (Ctrl+C). Time to shut down cleanly.
 		s.logger.Info("initiating graceful shutdown")
 
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownTimeout)
 		defer cancel()
 
+		// 1. Stop accepting. A successor that inherited the socket keeps it open.
+		closing.Store(true)
+		_ = ln.Close()
+		select {
+		case <-errChan:
+		case <-shutdownCtx.Done():
+		}
+
+		// 2. Let every accepted connection hand its first request over.
+		for {
+			mu.Lock()
+			n := len(pending)
+			mu.Unlock()
+			if n == 0 || shutdownCtx.Err() != nil {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+
+		// 3. Finish the requests in flight, with what remains of the budget.
 		if err := s.server.Shutdown(shutdownCtx); err != nil {
-			msg := "failed to shutdown server %s cleanly"
-			s.logger.Error(msg)
+			msg := "failed to shutdown server cleanly"
+			s.logger.Error(msg, "error", err)
 
 			return eris.Wrap(err, msg)
 		}

@@ -10,11 +10,16 @@ import (
 
 func TestEnvironmentValues(t *testing.T) {
 	values := EnvironmentValues()
-	assert.Len(t, values, 4)
-	assert.Contains(t, values, EnvironmentDevelopment)
-	assert.Contains(t, values, EnvironmentStaging)
-	assert.Contains(t, values, EnvironmentProduction)
-	assert.Contains(t, values, EnvironmentTesting)
+	t.Run("lists five environments", func(t *testing.T) {
+		assert.Len(t, values, 5)
+	})
+	for _, env := range []Environment{
+		EnvironmentDevelopment, EnvironmentStaging, EnvironmentProduction, EnvironmentTesting, EnvironmentFormation,
+	} {
+		t.Run("contains "+string(env), func(t *testing.T) {
+			assert.Contains(t, values, env)
+		})
+	}
 }
 
 func TestEnvironment_String(t *testing.T) {
@@ -26,6 +31,7 @@ func TestEnvironment_String(t *testing.T) {
 		{EnvironmentStaging, "staging"},
 		{EnvironmentProduction, "production"},
 		{EnvironmentTesting, "testing"},
+		{EnvironmentFormation, "formation"},
 	}
 
 	for _, tt := range tests {
@@ -44,6 +50,7 @@ func TestEnvironment_IsValid(t *testing.T) {
 		{EnvironmentStaging, true},
 		{EnvironmentProduction, true},
 		{EnvironmentTesting, true},
+		{EnvironmentFormation, true},
 		{Environment("unknown"), false},
 		{Environment(""), false},
 		{Environment("Development"), false},
@@ -66,6 +73,7 @@ func TestParseEnvironment(t *testing.T) {
 		{"staging", EnvironmentStaging, false},
 		{"production", EnvironmentProduction, false},
 		{"testing", EnvironmentTesting, false},
+		{"formation", EnvironmentFormation, false},
 		{"unknown", Environment(""), true},
 		{"", Environment(""), true},
 		{"Development", Environment(""), true},
@@ -132,6 +140,7 @@ func TestEnvironment_IsDev(t *testing.T) {
 		{EnvironmentStaging, false},
 		{EnvironmentProduction, false},
 		{EnvironmentTesting, false},
+		{EnvironmentFormation, false},
 		{Environment("unknown"), false},
 	}
 

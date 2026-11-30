@@ -1,15 +1,23 @@
 package server_test
 
 import (
+	"bufio"
+	"context"
+	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	pfconfig "github.com/piprim/mmw/pkg/platform/config"
+	"github.com/piprim/mmw/pkg/platform/handover"
 	"github.com/piprim/mmw/pkg/platform/server"
 )
 
@@ -67,5 +75,153 @@ func TestHTTPServer_originGuard(t *testing.T) {
 
 		assert.Equal(t, "true", rec.Header().Get("Access-Control-Allow-Credentials"))
 		assert.False(t, *reached, "the preflight is answered by the CORS layer")
+	})
+}
+
+// freePort returns a port nobody listens on. pfconfig.Port is an int16, so the
+// OS's ephemeral range (32768 and up on Linux) does not fit: probe below it.
+func freePort(t *testing.T) pfconfig.Port {
+	t.Helper()
+	for range 100 {
+		port := 10000 + rand.IntN(22000)
+		ln, err := net.Listen("tcp", fmt.Sprintf("localhost:%d", port))
+		if err != nil {
+			continue
+		}
+		require.NoError(t, ln.Close())
+		return pfconfig.Port(port)
+	}
+	t.Fatal("no free port found")
+	return 0
+}
+
+func newServer(port pfconfig.Port) *server.HTTPServer {
+	return server.NewHTTPServer(server.HTTPServerInfra{
+		Config:  &pfconfig.Server{Host: "localhost", Port: port, ShutdownTimeout: 5 * time.Second},
+		Handler: http.NotFoundHandler(),
+		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+}
+
+// started counts the servers start launched in this test binary. Only Start
+// calls handover.Listen here, and the handover registry is process-wide and
+// never shrinks, so after the n-th start it must hold at least n listeners
+// (this keeps the wait meaningful under -count>1).
+var started int
+
+// start runs srv.Start in the background; stop cancels it and returns Start's result.
+func start(t *testing.T, srv *server.HTTPServer) (stop func() error) {
+	t.Helper()
+	started++
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- srv.Start(ctx) }()
+	stopped := false
+	stop = func() error {
+		cancel()
+		if stopped {
+			return nil
+		}
+		stopped = true
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(10 * time.Second):
+			return fmt.Errorf("Start did not return after cancel")
+		}
+	}
+	t.Cleanup(func() { _ = stop() })
+	return stop
+}
+
+func waitUp(t *testing.T, addr string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		c, err := net.Dial("tcp", addr)
+		if err == nil {
+			_ = c.Close()
+		}
+		return err == nil
+	}, 2*time.Second, 5*time.Millisecond)
+}
+
+func TestHTTPServer_Start(t *testing.T) {
+	t.Run("NewHTTPServer does not bind the port", func(t *testing.T) {
+		occupied, err := net.Listen("tcp", "localhost:0")
+		require.NoError(t, err)
+		defer occupied.Close()
+		port := occupied.Addr().(*net.TCPAddr).Port
+		// Ephemeral ports overflow the int16 pfconfig.Port; that is fine here:
+		// nothing is bound, so any value shows NewHTTPServer does not try.
+		srv := newServer(pfconfig.Port(port))
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/debug/monit", nil))
+		assert.Equal(t, http.StatusOK, rec.Code)
+	})
+
+	t.Run("Start returns the bind error when the port is taken", func(t *testing.T) {
+		port := freePort(t)
+		occupied, err := net.Listen("tcp", fmt.Sprintf("localhost:%d", port))
+		require.NoError(t, err)
+		defer occupied.Close()
+
+		done := make(chan error, 1)
+		go func() { done <- newServer(port).Start(context.Background()) }()
+		select {
+		case err := <-done:
+			assert.Error(t, err)
+		case <-time.After(time.Second):
+			t.Fatal("Start did not return the bind error within 1s")
+		}
+	})
+
+	// The handover registry is process-wide: keep this the first case that
+	// starts a server, so the wait cannot be satisfied by an earlier one
+	// (and wait for `started`, not 1, for the runs that follow under -count).
+	t.Run("Start registers its listener with handover before serving", func(t *testing.T) {
+		port := freePort(t)
+		stop := start(t, newServer(port))
+
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		require.NoError(t, handover.WaitListeners(ctx, started))
+
+		resp, err := http.Get(fmt.Sprintf("http://localhost:%d/debug/monit", port))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		require.NoError(t, stop())
+	})
+
+	t.Run("Start returns nil after the context is cancelled", func(t *testing.T) {
+		port := freePort(t)
+		stop := start(t, newServer(port))
+		waitUp(t, fmt.Sprintf("localhost:%d", port))
+		assert.NoError(t, stop())
+	})
+
+	t.Run("a connection accepted just before shutdown still gets its answer", func(t *testing.T) {
+		port := freePort(t)
+		addr := fmt.Sprintf("localhost:%d", port)
+		stop := start(t, newServer(port))
+		waitUp(t, addr)
+
+		conn, err := net.Dial("tcp", addr)
+		require.NoError(t, err)
+		defer conn.Close()
+		time.Sleep(50 * time.Millisecond) // let Serve accept it
+
+		stopped := make(chan error, 1)
+		go func() { stopped <- stop() }()
+		time.Sleep(100 * time.Millisecond)
+
+		_, err = io.WriteString(conn, "GET /debug/monit HTTP/1.1\r\nHost: localhost\r\n\r\n")
+		require.NoError(t, err)
+		require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		require.NoError(t, err, "the accepted connection was closed without an answer")
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.NoError(t, <-stopped)
 	})
 }
