@@ -284,6 +284,7 @@ Enforces bearer-token authentication on every route not in `excludedPaths` (all 
 type TokenValidation struct {
     UserID       uuid.UUID
     RenewedToken string // set when an expired token was renewed
+    SetCookie    string // full Set-Cookie value for RenewedToken, built by the auth service
 }
 
 type TokenValidator func(ctx context.Context, token string) (TokenValidation, error)
@@ -291,7 +292,7 @@ type TokenValidator func(ctx context.Context, token string) (TokenValidation, er
 middleware.BearerAuthMiddleware(validate TokenValidator, logger, excludedPaths []string) Middleware
 ```
 
-`TokenValidator` is a plain function type — modules provide their own implementation, typically a closure over the auth module's private service. When it returns a `RenewedToken` the middleware hands it back before the handler runs, whatever the handler answers: in the session cookie when the request came with it (`WithSessionCookie`), so a browser never sees a token in a header or body; in the `X-Renewed-Token` response header (`middleware.RenewedTokenHeader`, exposed by CORS) when it came as a `Bearer`, so non-browser clients can swap their token.
+`TokenValidator` is a plain function type — modules provide their own implementation, typically a closure over the auth module's private service. When it returns a `RenewedToken` the middleware hands it back before the handler runs, whatever the handler answers: by copying `SetCookie` as is (the middleware never rebuilds the cookie; it logs an error and sets nothing if it is empty) when the request came with the session cookie (`WithSessionCookie`), so a browser never sees a token in a header or body; in the `X-Renewed-Token` response header (`middleware.RenewedTokenHeader`, exposed by CORS) when it came as a `Bearer`, so non-browser clients can swap their token.
 
 ```go
 func NewTokenValidator(svc defauth.AuthPrivateService) pfmiddleware.TokenValidator {
@@ -304,7 +305,7 @@ func NewTokenValidator(svc defauth.AuthPrivateService) pfmiddleware.TokenValidat
         if err != nil {
             return pfmiddleware.TokenValidation{}, err
         }
-        return pfmiddleware.TokenValidation{UserID: userID, RenewedToken: resp.GetRenewedToken()}, nil
+        return pfmiddleware.TokenValidation{UserID: userID, RenewedToken: resp.GetRenewedToken(), SetCookie: resp.GetSetCookie()}, nil
     }
 }
 

@@ -81,9 +81,16 @@ func (c *Cookie) Token(h http.Header) string {
 	return cookie.Value
 }
 
+// Header returns the value of the Set-Cookie header that carries the token.
+// The authentication service builds it once, so a client that only relays the
+// renewed cookie does not have to know its attributes.
+func (c *Cookie) Header(token string) string {
+	return c.build(token, c.maxAge).String()
+}
+
 // Set adds a Set-Cookie header carrying the token to h.
 func (c *Cookie) Set(h http.Header, token string) {
-	h.Add("Set-Cookie", c.build(token, c.maxAge).String())
+	h.Add("Set-Cookie", c.Header(token))
 }
 
 // Clear adds a Set-Cookie header that makes the browser drop the cookie.
