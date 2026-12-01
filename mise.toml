@@ -13,11 +13,6 @@ mr = "mise run"
 [vars]
 GOTESTSUM_OPTIONS = "--format testdox"
 
-[tasks.setup]
-description = "Bootstrap repo deps"
-run = "go mod download"
-alias = "update"
-
 [tasks.pre-commit]
 description = "Pre-commit checks (can be run manually or as git hook)"
 run = "./scripts/pre-commit.sh"
