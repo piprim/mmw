@@ -149,6 +149,8 @@ func helperMain() {
 	}
 	var ctl net.Listener
 	if path := os.Getenv("HELPER_CONTROL"); path != "" {
+		// An environment variable cannot carry the NUL of an abstract address.
+		path = strings.Replace(path, `\0`, "\x00", 1)
 		if ctl, err = handover.Listen("unix", path); err != nil {
 			fatal(err)
 		}

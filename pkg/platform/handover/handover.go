@@ -11,6 +11,7 @@ package handover
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -77,20 +78,15 @@ func load() error {
 		}
 
 		if v := os.Getenv(envFDs); v != "" {
-			for item := range strings.SplitSeq(v, ",") {
-				i := strings.LastIndexByte(item, '=')
-				if i < 0 {
-					loadErr = fmt.Errorf("handover: parse %s entry %q: missing '='", envFDs, item)
-					return
-				}
-				fd, err := strconv.Atoi(item[i+1:])
-				if err != nil {
-					loadErr = fmt.Errorf("handover: parse %s entry %q: %w", envFDs, item, err)
-					return
-				}
+			var fds map[string]int
+			if err := json.Unmarshal([]byte(v), &fds); err != nil {
+				loadErr = fmt.Errorf("handover: parse %s=%q: %w", envFDs, v, err)
+				return
+			}
+			for key, fd := range fds {
 				// Unclaimed descriptors must not leak into our own successor.
 				syscall.CloseOnExec(fd)
-				inherited[item[:i]] = os.NewFile(uintptr(fd), item[:i])
+				inherited[key] = os.NewFile(uintptr(fd), key)
 			}
 		}
 
@@ -242,14 +238,21 @@ func Upgrade(ctx context.Context, binary string, args []string, readyTimeout tim
 			f.Close()
 		}
 	}()
-	fdList := make([]string, 0, len(entries))
+	// JSON: a key may hold a comma, or the NUL of an abstract Unix address,
+	// which the environment cannot carry.
+	fds := make(map[string]int, len(entries))
 	for _, e := range entries {
 		f, err := dupListener(e.ln, e.key)
 		if err != nil {
 			return 0, fmt.Errorf("handover: duplicate listener %s: %w", e.key, err)
 		}
 		files = append(files, f)
-		fdList = append(fdList, e.key+"="+strconv.Itoa(2+len(files)))
+		fds[e.key] = 2 + len(files)
+	}
+
+	fdsJSON, err := json.Marshal(fds)
+	if err != nil {
+		return 0, fmt.Errorf("handover: encode listeners: %w", err)
 	}
 
 	r, w, err := os.Pipe()
@@ -263,7 +266,7 @@ func Upgrade(ctx context.Context, binary string, args []string, readyTimeout tim
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.ExtraFiles = files
 	cmd.Env = append(withoutHandoverEnv(os.Environ()),
-		envFDs+"="+strings.Join(fdList, ","),
+		envFDs+"="+string(fdsJSON),
 		envReadyFD+"="+strconv.Itoa(2+len(files)),
 	)
 	err = cmd.Start()

@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -95,6 +96,28 @@ func TestControl(t *testing.T) {
 		t.Run("the serving PID changed again", func(t *testing.T) {
 			assert.NotEqual(t, second, pidOf(t, addrs[0]))
 		})
+	})
+
+	t.Run("an address the environment cannot carry verbatim is handed over", func(t *testing.T) {
+		abstract := "ho-test-" + strconv.Itoa(os.Getpid())
+		for name, addr := range map[string][2]string{
+			"a path with a comma":          {filepath.Join(filepath.Dir(controlPath(t)), "c,tl=1.sock")},
+			"a NUL-prefixed abstract name": {`\0` + abstract, "\x00" + abstract},
+		} {
+			t.Run(name, func(t *testing.T) {
+				env, dial := addr[0], addr[1]
+				if dial == "" {
+					dial = env
+				}
+				startHelper(t, defaultReadyTimeout, "HELPER_CONTROL="+env)
+				t.Run("the handover succeeds", func(t *testing.T) {
+					require.NoError(t, reload(dial))
+				})
+				t.Run("the successor serves the inherited socket", func(t *testing.T) {
+					assert.NoError(t, reload(dial))
+				})
+			})
+		}
 	})
 
 	t.Run("a failed handover is reported to the client", func(t *testing.T) {
