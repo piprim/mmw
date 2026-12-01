@@ -276,4 +276,43 @@ func TestListen(t *testing.T) {
 		_, err = handover.Listen("tcp", taken.Addr().String())
 		assert.ErrorIs(t, err, syscall.EADDRINUSE)
 	})
+
+	t.Run("a live socket it may not connect to is left in place", func(t *testing.T) {
+		if os.Getuid() == 0 {
+			t.Skip("root connects regardless of the socket mode")
+		}
+		path := controlPath(t)
+		live, err := net.Listen("unix", path)
+		require.NoError(t, err)
+		defer live.Close()
+		require.NoError(t, os.Chmod(path, 0))
+
+		_, err = handover.Listen("unix", path)
+		t.Run("the permission error is returned", func(t *testing.T) {
+			assert.ErrorIs(t, err, syscall.EACCES)
+		})
+		t.Run("the socket file is still there", func(t *testing.T) {
+			assert.FileExists(t, path)
+		})
+	})
+
+	t.Run("a live socket with a full accept queue is left in place", func(t *testing.T) {
+		path := controlPath(t)
+		fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+		require.NoError(t, err)
+		defer syscall.Close(fd)
+		require.NoError(t, syscall.Bind(fd, &syscall.SockaddrUnix{Name: path}))
+		require.NoError(t, syscall.Listen(fd, 0)) // one pending connection fills it
+		pending, err := net.Dial("unix", path)
+		require.NoError(t, err)
+		defer pending.Close()
+
+		_, err = handover.Listen("unix", path)
+		t.Run("the address is reported in use", func(t *testing.T) {
+			assert.ErrorIs(t, err, syscall.EADDRINUSE)
+		})
+		t.Run("the socket file is still there", func(t *testing.T) {
+			assert.FileExists(t, path)
+		})
+	})
 }

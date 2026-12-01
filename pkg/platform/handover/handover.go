@@ -55,6 +55,11 @@ var (
 	upgrading atomic.Bool
 )
 
+// Before main can start a subprocess: inherited descriptors arrive without
+// close-on-exec, and a child holding the ready pipe would hide our death
+// from the parent until its timeout.
+func init() { _ = load() } //nolint:gochecknoinits // must run before main; Listen and Ready report loadErr
+
 // load reads the environment set by the parent, once.
 func load() error {
 	loadOnce.Do(func() {
@@ -143,15 +148,21 @@ func Listen(network, addr string) (net.Listener, error) {
 // clearStaleSocket removes a Unix socket file nobody listens on any more,
 // and refuses one that still answers.
 func clearStaleSocket(network, addr string) error {
-	if _, err := os.Stat(addr); err != nil {
-		return nil //nolint:nilerr // nothing to clear: let Listen report what it finds
-	}
 	conn, err := net.Dial(network, addr)
-	if err == nil {
+	switch {
+	case err == nil:
 		conn.Close()
 		return fmt.Errorf("handover: listen %s %s: %w", network, addr, syscall.EADDRINUSE)
+	case errors.Is(err, syscall.EAGAIN): // alive, its accept queue is full
+		return fmt.Errorf("handover: listen %s %s: %w", network, addr, syscall.EADDRINUSE)
+	case errors.Is(err, os.ErrNotExist):
+		return nil // nothing to clear
+	case !errors.Is(err, syscall.ECONNREFUSED):
+		// Anything else (EACCES...) does not prove nobody listens: keep the file.
+		return fmt.Errorf("handover: probe socket %s: %w", addr, err)
 	}
-	if err := os.Remove(addr); err != nil {
+	// ECONNREFUSED: a socket nobody listens on, or a plain file.
+	if err := os.Remove(addr); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("handover: remove stale socket %s: %w", addr, err)
 	}
 	return nil
