@@ -710,7 +710,7 @@ type Server struct {
 }
 ```
 
-`Environment` — typed string enum with `IsDev()` / `IsValid()` helpers and `UnmarshalText` support; valid values are `development`, `staging`, `production`, `testing`.
+`Environment` — typed string enum with `IsDev()` / `IsValid()` helpers and `UnmarshalText` support; valid values are `development`, `staging`, `production`, `testing`, `formation`.
 
 **Testing:** swap the embedded FS for an in-memory `fstest.MapFS` to avoid touching the filesystem:
 

@@ -277,6 +277,21 @@ func TestListen(t *testing.T) {
 		assert.ErrorIs(t, err, syscall.EADDRINUSE)
 	})
 
+	t.Run("binds an abstract socket without touching the filesystem", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		for _, prefix := range []string{"@", "\x00"} {
+			t.Run(strconv.Quote(prefix), func(t *testing.T) {
+				name := "ho-test-" + strconv.Itoa(os.Getpid()) + "-" + strconv.Itoa(int(prefix[0]))
+				// A file of that name must survive: the address is not a path.
+				require.NoError(t, os.WriteFile("@"+name, nil, 0o600))
+				ln, err := handover.Listen("unix", prefix+name)
+				require.NoError(t, err)
+				defer ln.Close()
+				assert.FileExists(t, "@"+name)
+			})
+		}
+	})
+
 	t.Run("a live socket it may not connect to is left in place", func(t *testing.T) {
 		if os.Getuid() == 0 {
 			t.Skip("root connects regardless of the socket mode")

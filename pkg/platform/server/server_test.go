@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -116,19 +117,18 @@ func start(t *testing.T, srv *server.HTTPServer) (stop func() error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- srv.Start(ctx) }()
-	stopped := false
-	stop = func() error {
-		cancel()
-		if stopped {
-			return nil
-		}
-		stopped = true
+	// Once: a failing test runs the cleanup while its own stop is still waiting.
+	wait := sync.OnceValue(func() error {
 		select {
 		case err := <-done:
 			return err
 		case <-time.After(10 * time.Second):
 			return fmt.Errorf("Start did not return after cancel")
 		}
+	})
+	stop = func() error {
+		cancel()
+		return wait()
 	}
 	t.Cleanup(func() { _ = stop() })
 	return stop

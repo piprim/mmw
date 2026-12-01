@@ -148,6 +148,9 @@ func Listen(network, addr string) (net.Listener, error) {
 // clearStaleSocket removes a Unix socket file nobody listens on any more,
 // and refuses one that still answers.
 func clearStaleSocket(network, addr string) error {
+	if addr == "" || addr[0] == '@' || addr[0] == 0 {
+		return nil // unnamed or abstract: no file to clear
+	}
 	conn, err := net.Dial(network, addr)
 	switch {
 	case err == nil:
