@@ -85,6 +85,31 @@ func TestSet(t *testing.T) {
 	})
 }
 
+func TestHeader(t *testing.T) {
+	t.Run("returns the Set-Cookie value that Set adds", func(t *testing.T) {
+		c := newCookie(t, sessioncookie.Config{Domain: "example.com"})
+
+		h := http.Header{}
+		c.Set(h, "tok")
+
+		assert.Equal(t, h.Get("Set-Cookie"), c.Header("tok"))
+	})
+
+	t.Run("carries the token and every session attribute", func(t *testing.T) {
+		c := newCookie(t, sessioncookie.Config{Domain: "example.com"})
+
+		h := http.Header{}
+		h.Add("Set-Cookie", c.Header("tok"))
+
+		got := setCookieOf(t, h)
+		assert.Equal(t, "__Secure-session", got.Name)
+		assert.Equal(t, "tok", got.Value)
+		assert.Equal(t, "example.com", got.Domain)
+		assert.True(t, got.HttpOnly)
+		assert.True(t, got.Secure)
+	})
+}
+
 func TestClear(t *testing.T) {
 	t.Run("expires the cookie with the same name, domain and path", func(t *testing.T) {
 		c := newCookie(t, sessioncookie.Config{Domain: "example.com"})
