@@ -194,6 +194,11 @@ func TestUpgrade(t *testing.T) {
 
 		require.NoError(t, os.Remove(filepath.Join(dir, "fail")))
 		assert.NotEqual(t, old, upgrade(t, addrs[0]))
+		// A listener left in blocking mode by the failed attempt would hang
+		// in Close with an Accept parked in the kernel.
+		t.Run("the old process still drains and exits at the next handover", func(t *testing.T) {
+			assert.True(t, waitGone(old, 5*time.Second))
+		})
 	})
 
 	t.Run("a successor that never gets ready is killed after the timeout", func(t *testing.T) {

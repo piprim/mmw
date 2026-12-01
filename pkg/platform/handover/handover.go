@@ -244,11 +244,7 @@ func Upgrade(ctx context.Context, binary string, args []string, readyTimeout tim
 	}()
 	fdList := make([]string, 0, len(entries))
 	for _, e := range entries {
-		filer, ok := e.ln.(interface{ File() (*os.File, error) })
-		if !ok {
-			return 0, fmt.Errorf("handover: listener %s cannot be passed on", e.key)
-		}
-		f, err := filer.File()
+		f, err := dupListener(e.ln, e.key)
 		if err != nil {
 			return 0, fmt.Errorf("handover: duplicate listener %s: %w", e.key, err)
 		}
@@ -306,6 +302,38 @@ func Upgrade(ctx context.Context, binary string, args []string, readyTimeout tim
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
 	return 0, fmt.Errorf("handover: %w", err)
+}
+
+// dupListener duplicates ln's descriptor for a child process.
+//
+// Not ln.File(): exec calls Fd() on that file, which puts the socket into
+// blocking mode. The mode belongs to the open file description, shared with
+// ln, whose Accept would then park in the kernel and deadlock its Close.
+// os.NewFile leaves a descriptor that is already non-blocking alone.
+func dupListener(ln net.Listener, name string) (*os.File, error) {
+	sc, ok := ln.(syscall.Conn)
+	if !ok {
+		return nil, errors.New("cannot be passed on")
+	}
+	rc, err := sc.SyscallConn()
+	if err != nil {
+		return nil, fmt.Errorf("raw conn: %w", err)
+	}
+	var (
+		dup   uintptr
+		errno syscall.Errno
+	)
+	err = rc.Control(func(fd uintptr) {
+		dup, _, errno = syscall.Syscall(syscall.SYS_FCNTL, fd, syscall.F_DUPFD_CLOEXEC, 0)
+	})
+	if err == nil && errno != 0 {
+		err = errno
+	}
+	if err != nil {
+		return nil, fmt.Errorf("dup: %w", err)
+	}
+
+	return os.NewFile(dup, name), nil
 }
 
 func withoutHandoverEnv(env []string) []string {
