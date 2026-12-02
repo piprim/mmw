@@ -23,6 +23,10 @@ type TokenValidation struct {
 	// but could be renewed. The middleware hands it back in the session cookie when the
 	// request came with it, in RenewedTokenHeader when it came as a Bearer.
 	RenewedToken string
+	// SetCookie is the complete Set-Cookie header value the authentication
+	// service built for RenewedToken. The middleware copies it as is when the
+	// request came with the session cookie; it never rebuilds the cookie.
+	SetCookie string
 }
 
 // TokenValidator validates a bearer token and returns who it authenticates.
@@ -38,8 +42,8 @@ type authOptions struct {
 }
 
 // WithSessionCookie makes the middleware accept the token from the session
-// cookie, ahead of the Authorization header, and hand a renewed token back in
-// that cookie when the request came with it.
+// cookie, ahead of the Authorization header, and hand the renewed session back
+// in the Set-Cookie value the validator provided when the request came with it.
 func WithSessionCookie(c *sessioncookie.Cookie) AuthOption {
 	return func(o *authOptions) { o.cookie = c }
 }
@@ -57,8 +61,9 @@ func BearerAuthMiddleware(validate TokenValidator, logger *slog.Logger, excluded
 //  2. Extracts the token: from the session cookie when WithSessionCookie is
 //     given and the cookie is present, otherwise from the Bearer Authorization header.
 //  3. Calls validate; on success it injects the userID via pfauthctx.WithUserID and,
-//     if the token was renewed, sets it back in the session cookie when the token came
-//     from it, or in RenewedTokenHeader when it came as a Bearer.
+//     if the token was renewed, copies validation.SetCookie when the token came from
+//     the session cookie (logging an error if it is empty), or sets RenewedTokenHeader
+//     when it came as a Bearer.
 //  4. Returns HTTP 401 with a Connect-compatible JSON body on any failure.
 func AuthMiddleware(
 	validate TokenValidator, logger *slog.Logger, excludedPaths []string, opts ...AuthOption,
@@ -95,7 +100,13 @@ func AuthMiddleware(
 
 			if validation.RenewedToken != "" {
 				if fromCookie {
-					o.cookie.Set(w.Header(), validation.RenewedToken)
+					if validation.SetCookie != "" {
+						w.Header().Add("Set-Cookie", validation.SetCookie)
+					} else {
+						// Without the cookie from the service the session cannot be
+						// extended; the request itself stays authenticated.
+						logger.Error("token renewed without a Set-Cookie value, cookie not set", "path", r.URL.Path)
+					}
 				} else {
 					w.Header().Set(RenewedTokenHeader, validation.RenewedToken)
 				}

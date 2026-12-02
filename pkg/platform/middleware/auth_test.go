@@ -1,6 +1,7 @@
 package middleware_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -197,9 +198,10 @@ func TestAuthMiddleware_SessionCookie(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, rr.Code)
 	})
 
-	t.Run("a token renewed for a cookie request is set back in the cookie", func(t *testing.T) {
+	t.Run("a token renewed for a cookie request copies the cookie the validator provided", func(t *testing.T) {
+		const provided = "__Secure-session=new-token; Domain=example.com; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Lax"
 		validate := func(_ context.Context, _ string) (TokenValidation, error) {
-			return TokenValidation{UserID: uuid.New(), RenewedToken: "new-token"}, nil
+			return TokenValidation{UserID: uuid.New(), RenewedToken: "new-token", SetCookie: provided}, nil
 		}
 		// The handler fails: the cookie must be there anyway.
 		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
@@ -210,16 +212,33 @@ func TestAuthMiddleware_SessionCookie(t *testing.T) {
 		rr := httptest.NewRecorder()
 		mw(next).ServeHTTP(rr, req)
 
-		cookies := rr.Result().Cookies()
-		require.Len(t, cookies, 1)
-		assert.Equal(t, "__Secure-session", cookies[0].Name)
-		assert.Equal(t, "new-token", cookies[0].Value)
+		assert.Equal(t, []string{provided}, rr.Header().Values("Set-Cookie"), "copied verbatim, not rebuilt")
 		assert.Empty(t, rr.Header().Get(RenewedTokenHeader), "a browser session never gets the token in a header")
+	})
+
+	t.Run("a renewal without a provided cookie logs an error and sets nothing", func(t *testing.T) {
+		validate := func(_ context.Context, _ string) (TokenValidation, error) {
+			return TokenValidation{UserID: uuid.New(), RenewedToken: "new-token"}, nil
+		}
+
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+
+		mw := AuthMiddleware(validate, logger, nil, WithSessionCookie(cookie))
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.AddCookie(&http.Cookie{Name: "__Secure-session", Value: "expired"})
+		rr := httptest.NewRecorder()
+		mw(ok).ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusOK, rr.Code, "the request itself is still authenticated")
+		assert.Empty(t, rr.Result().Cookies(), "the middleware no longer rebuilds the cookie")
+		assert.Empty(t, rr.Header().Get(RenewedTokenHeader))
+		assert.Contains(t, logs.String(), "level=ERROR")
 	})
 
 	t.Run("a token renewed for a Bearer request sets no cookie", func(t *testing.T) {
 		validate := func(_ context.Context, _ string) (TokenValidation, error) {
-			return TokenValidation{UserID: uuid.New(), RenewedToken: "new-token"}, nil
+			return TokenValidation{UserID: uuid.New(), RenewedToken: "new-token", SetCookie: "__Secure-session=x"}, nil
 		}
 
 		mw := AuthMiddleware(validate, slog.Default(), nil, WithSessionCookie(cookie))
