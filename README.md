@@ -244,7 +244,69 @@ err := handover.ServeControl(ctx, ctl, func(ctx context.Context) error {
 }) // nil after a successful handover: drain and exit
 ```
 
+The three values are yours to choose:
+
+- `n` — how many listeners the process opens before it may call itself ready: one per `server.HTTPServer` you start (each `Start` calls `handover.Listen` once). The servers start in their own goroutines, so `WaitListeners` blocks until all `n` are registered; without it, `Ready` could run before a server has claimed its inherited socket and close it as unclaimed, or `Upgrade` could run before a server has bound and not pass its socket on.
+- `controlPath` — the path of the Unix socket on which the process receives reload requests, for example `/run/app/control.sock`. The client (`RequestReload`) needs the same path; an environment variable set in the systemd unit is a convenient way to share it.
+- `readyTimeout` — how long `Upgrade` waits for the new binary to call `Ready` before it kills it and gives up, for example `30 * time.Second`. It must cover the full startup of your application (configuration, database connections, migrations checks…).
+
 `handover.RequestReload(ctx, controlPath)` is the client side (what `systemctl reload` runs). The protocol is one line each way (`reload` → `ok` or `error: …`). `handover.SdNotify(state)` writes to `$NOTIFY_SOCKET` and does nothing when that variable is unset.
+
+**Inheriting a listener.** The successor gets a socket back only when it calls `Listen` with the same `network` and `addr` strings as its parent (`localhost:8080` and `127.0.0.1:8080` are two different keys). An inherited listener nobody claimed is closed by `Ready`: when an address changes between two versions, clients are refused on the old one instead of waiting in a backlog nobody reads. `IsSuccessor()` tells whether the process was started by `Upgrade`.
+
+**When a handover fails.** `Upgrade` returns only once the successor has called `Ready`. Otherwise it kills and reaps the successor, and the running process keeps serving as if nothing was asked:
+
+| Situation | Error (`errors.Is`) |
+|---|---|
+| The successor exits, or closes the ready pipe, before `Ready` | `handover.ErrSuccessor` |
+| The successor is not ready after `readyTimeout` | `handover.ErrSuccessor` |
+| `ctx` is cancelled while waiting | `handover.ErrSuccessor` |
+| Another `Upgrade` is already running | `handover.ErrInProgress` |
+
+Through the control socket, the client receives the same message as `error: …`; a reload request that arrives during a handover is answered `error: handover in progress`. A successor must therefore always call `Ready`, even when it could not open its control socket: a silent successor is killed at the timeout.
+
+**The control socket at start.** `Listen("unix", path)` probes an existing path before binding:
+
+- nobody answers (a socket left by a crashed process, or a plain file): the file is removed and the socket is bound;
+- a process answers, or its accept queue is full: `EADDRINUSE`, so a second instance fails instead of stealing the socket;
+- any other probe error (`EACCES`…): returned as is, the file is left alone.
+
+Abstract addresses (`@name`) have no file and skip the probe. A Unix listener is never unlinked when closed: the successor serves on the same path.
+
+**Contract between the two binaries.** The parent passes the sockets as extra file descriptors and describes them in two environment variables. They are private to the package, but both versions of the binary must agree on them, so changing their format breaks the handover between a version before and a version after the change.
+
+| Variable | Content |
+|---|---|
+| `MMW_HANDOVER_FDS` | JSON object, key `network@addr` as passed to `Listen`, value the descriptor number: `{"tcp@localhost:8080":3,"unix@/run/app/control.sock":4}` |
+| `MMW_HANDOVER_READY_FD` | Descriptor of the pipe on which `Ready` writes `ready\n` |
+
+The package reads them when it is initialised, before `main`: it marks the descriptors close-on-exec and unsets both variables, so a subprocess started by the successor inherits neither. The successor is started with the parent's environment, standard output and standard error.
+
+**With systemd.** Use `Type=notify` and make `ExecReload` the client:
+
+```ini
+[Service]
+Type=notify
+Environment=APP_CONTROL_SOCKET=/run/app/control.sock
+RuntimeDirectory=app
+ExecStart=/usr/lib/app/app
+ExecReload=/usr/lib/app/app reload
+```
+
+```go
+// First start only: the successor reports to its parent through Ready, not to systemd.
+if !handover.IsSuccessor() {
+    _ = handover.SdNotify("READY=1")
+}
+
+// In the ServeControl callback, after a successful Upgrade: without it, systemd
+// takes the exit of the old process for the end of the service and kills the successor.
+if err := handover.SdNotify(fmt.Sprintf("MAINPID=%d", pid)); err != nil {
+    // kill and reap the successor, then return the error: this process keeps serving
+}
+```
+
+`app reload` calls `handover.RequestReload` and exits non-zero on error, so `systemctl reload` reports a failed handover. Give its context a timeout longer than `readyTimeout`.
 
 #### Middleware (`pkg/platform/middleware`)
 
