@@ -95,6 +95,21 @@ func TestCORSMiddleware(t *testing.T) {
 		assert.Contains(t, rec.Header().Get("Access-Control-Expose-Headers"), RenewedTokenHeader)
 	})
 
+	t.Run("exposes Retry-After to cross-origin clients", func(t *testing.T) {
+		cfg := &pfconfig.Server{AllowedOrigins: []string{"https://app.example.com"}}
+		nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+
+		req := httptest.NewRequest(http.MethodPost, "/test", nil)
+		req.Header.Set("Origin", "https://app.example.com")
+		rec := httptest.NewRecorder()
+		CORSMiddleware(cfg)(nextHandler).ServeHTTP(rec, req)
+
+		assert.Contains(t, rec.Header().Get("Access-Control-Expose-Headers"), "Retry-After")
+	})
+
 	t.Run("lets the browser send credentials to an allowed origin", func(t *testing.T) {
 		cfg := &pfconfig.Server{AllowedOrigins: []string{"https://app.example.com"}}
 		nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })

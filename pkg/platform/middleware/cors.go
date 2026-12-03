@@ -18,7 +18,8 @@ func CORSMiddleware(cfg *pfconfig.Server) Middleware {
 		// The session cookie rides on cross-origin calls from our other applications;
 		// the origins are explicit (see Server.Validate), never "*".
 		AllowCredentials: true,
-		ExposedHeaders:   append(connectcors.ExposedHeaders(), RenewedTokenHeader),
+		// Retry-After is not CORS-safelisted: unexposed, a cross-origin client cannot read its wait.
+		ExposedHeaders: append(connectcors.ExposedHeaders(), RenewedTokenHeader, "Retry-After"),
 		MaxAge:           maxAge,
 	})
 
