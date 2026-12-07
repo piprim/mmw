@@ -6,7 +6,7 @@ require (
 	connectrpc.com/connect v1.21.1
 	connectrpc.com/cors v0.1.0
 	connectrpc.com/grpcreflect v1.3.1
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/ThreeDotsLabs/watermill v1.5.3
 	github.com/fatih/color v1.19.0
 	github.com/google/uuid v1.6.0
