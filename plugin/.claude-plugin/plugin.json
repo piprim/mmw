@@ -1,0 +1,6 @@
+{
+  "name": "mmw",
+  "description": "Hexagonal + DDD rules for Go monoliths built with mmw: the hexago-ddd skill and its reminder hook.",
+  "author": { "name": "Philippe IVALDI" },
+  "license": "MIT"
+}

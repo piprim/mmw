@@ -1,0 +1,13 @@
+{
+  "description": "Makes the agent load hexago-ddd before its first Go write in an mmw project.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/hexago-ddd-remind.sh" }
+        ]
+      }
+    ]
+  }
+}
