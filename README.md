@@ -1173,7 +1173,7 @@ mmw ships two pieces for coding agents, under `plugin/`:
 - the skill `hexago-ddd`: the hexagonal + DDD rules for Go written in a monolith built with mmw;
 - a Claude Code `PreToolUse` hook (`hexago-ddd-remind.sh`): the first time in a session that each agent (the main one and every subagent) is about to write a `.go` file in a project whose nearest `go.mod` requires `github.com/piprim/mmw`, it refuses that one write and tells that agent to load the skill. Later writes of that agent pass. It needs `jq`; without it, it stays silent and lets every write through.
 
-Use one route per project, not both.
+Use one route per project, not both. If both are present anyway, for example the plugin installed for the user and a project that carries its own copy, the plugin's hook stays silent and the project's copy speaks.
 
 **(a) As a plugin.** Add a marketplace entry of the `git-subdir` form pointing at `plugin`; the skill then shows as `mmw:hexago-ddd`:
 

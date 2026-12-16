@@ -92,6 +92,13 @@ main() {
   set +f
   IFS=$' \t\n'
 
+  # 6b. the plugin's copy yields to a copy the project registers itself
+  # (both would race on one marker, and only the project's can name --also)
+  if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then
+    local pd=${CLAUDE_PROJECT_DIR:-$cwd}
+    [ -z "$pd" ] || [ ! -f "${pd%/}/.claude/hooks/hexago-ddd-remind.sh" ] || exit 0
+  fi
+
   # 7-8. marker folder: ours, a real directory, mode 700
   local md=${HEXAGO_DDD_MARKER_DIR:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/mmw-hooks-$(id -u)}
   md=${md%/}
@@ -130,7 +137,7 @@ require github.com/piprim/mmw v0.1.0
   # run JSON [ENV=VAL...]: fresh marker folder per case unless M is preset
   run() {
     local json=$1; shift
-    OUT=$(printf '%s' "$json" | env -u CLAUDE_PLUGIN_ROOT HEXAGO_DDD_MARKER_DIR="$M" "$@" "$bash_bin" "$SELF" ${ARGS[@]+"${ARGS[@]}"})
+    OUT=$(printf '%s' "$json" | env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR HEXAGO_DDD_MARKER_DIR="$M" "$@" "$bash_bin" "$SELF" ${ARGS[@]+"${ARGS[@]}"})
     RC=$?
   }
   fresh() { M=$T/m$((++n)); ARGS=(); }
@@ -219,6 +226,15 @@ require golang.org/x/text v0.1.0
   fresh; run "$(js s "$T/p1/x.go")"; deny "main session refuses before empty-looking agent_id"
   run "$(jsa s "$T/p1/x.go" ../..)"; silent "agent_id ../.. counts as main, silent"
   if [ "$(ls "$M")" = hexago-ddd-s ] && [ ! -e "$T"/hexago-ddd-s ]; then ok "agent_id ../.. creates no other file"; else bad "agent_id ../.. creates no other file"; fi
+
+  # the plugin's copy yields to a copy the project registers itself
+  mkdir -p "$T/own/.claude/hooks" "$T/bare"; : >"$T/own/.claude/hooks/hexago-ddd-remind.sh"
+  fresh; run "$(js s "$T/p1/x.go")" CLAUDE_PLUGIN_ROOT=/x CLAUDE_PROJECT_DIR="$T/own"
+  if { [ ! -e "$M" ] || [ -z "$(ls "$M")" ]; }; then silent "plugin copy yields to the project copy, no marker"; else bad "plugin copy yields to the project copy, no marker"; fi
+  ARGS=(--also extra-skill); run "$(js s "$T/p1/x.go")" CLAUDE_PROJECT_DIR="$T/own"; deny "project copy still speaks after the plugin copy yielded" '`hexago-ddd` and `extra-skill`'
+  fresh; run "$(js s "$T/p1/x.go")" CLAUDE_PLUGIN_ROOT=/x CLAUDE_PROJECT_DIR="$T/bare"; deny "plugin copy speaks when the project has no copy" '`mmw:hexago-ddd`'
+  fresh; run "$(js s "$T/p1/x.go" "$T/own")" CLAUDE_PLUGIN_ROOT=/x; silent "plugin copy yields, project found from input cwd"
+  fresh; run "$(js s "$T/p1/x.go")" CLAUDE_PROJECT_DIR="$T/own"; deny "project copy never yields to itself" '`hexago-ddd`'
 
   [ "$fails" = 0 ]
 }
