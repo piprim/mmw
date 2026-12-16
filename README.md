@@ -1166,6 +1166,53 @@ mise run install  # → $GOBIN/mmw
 
 ---
 
+## Agent skill
+
+mmw ships two pieces for coding agents, under `plugin/`:
+
+- the skill `hexago-ddd`: the hexagonal + DDD rules for Go written in a monolith built with mmw;
+- a Claude Code `PreToolUse` hook (`hexago-ddd-remind.sh`): the first time in a session that the agent is about to write a `.go` file in a project whose nearest `go.mod` requires `github.com/piprim/mmw`, it refuses that one write and tells the agent to load the skill. Later writes pass. It needs `jq`; without it, it stays silent and lets every write through.
+
+Use one route per project, not both.
+
+**(a) As a plugin.** Add a marketplace entry of the `git-subdir` form pointing at `plugin`; the skill then shows as `mmw:hexago-ddd`:
+
+```json
+{
+  "name": "mmw",
+  "description": "Hexagonal + DDD rules for Go monoliths built with mmw (skill hexago-ddd and its reminder hook).",
+  "source": { "source": "git-subdir", "url": "https://github.com/piprim/mmw.git", "path": "plugin", "sha": "<mmw commit>" }
+}
+```
+
+**(b) Copied into the project.** Copy the skill and the script out of the module cache. `go list` prints nothing until the module is downloaded, so run `go mod download` first. The cache is read-only: make the copies writable (the script keeps its executable bit).
+
+```bash
+go mod download github.com/piprim/mmw
+src=$(go list -m -f '{{.Dir}}' github.com/piprim/mmw)/plugin
+mkdir -p .claude/skills .claude/hooks
+cp -r "$src/skills/hexago-ddd" .claude/skills/
+cp "$src/hooks/hexago-ddd-remind.sh" .claude/hooks/
+chmod -R u+w .claude/skills/hexago-ddd .claude/hooks/hexago-ddd-remind.sh
+```
+
+Register the script in the project's `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Edit|Write",
+        "hooks": [ { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/hexago-ddd-remind.sh" } ] }
+    ]
+  }
+}
+```
+
+Then add one line to the project's agent instructions (`CLAUDE.md` / `AGENTS.md`): before writing or changing a Go file of the monolith or its modules, load the `hexago-ddd` skill.
+
+---
+
 ## LLM policy
 
 This project is in part assisted by LLMs.

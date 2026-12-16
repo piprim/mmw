@@ -8,8 +8,8 @@ The module is in-proc only: no HTTP listener, no binary; `cmd/cpro` wires it
 and other modules call it through `contracts/go/application/[[.Name]]`,
 obtained from `Module.<Entity>Service()`.
 [[- end]]
-The skill `.claude/skills/hexago-ddd` at the repository root is the reference
-for adding slices.
+The `hexago-ddd` skill shipped with mmw is the reference for this layout and
+for adding slices; see the "Agent skill" section of mmw's README.
 
 ## Layout
 

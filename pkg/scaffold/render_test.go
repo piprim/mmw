@@ -255,6 +255,11 @@ func TestRender(t *testing.T) {
 		}
 	})
 
+	t.Run("module README points at the skill shipped with mmw", func(t *testing.T) {
+		t.Run("names the skill", func(t *testing.T) { assertFileContains(t, dir, mod+"/README.md", "`hexago-ddd`") })
+		t.Run("assumes no path", func(t *testing.T) { assertFileNotContains(t, dir, mod+"/README.md", ".claude/skills/") })
+	})
+
 	t.Run("cmd/migration does not import the module root", func(t *testing.T) {
 		// The root imports the postgres adapter, which does not build until
 		// generate:boa has run on the migrated table.
