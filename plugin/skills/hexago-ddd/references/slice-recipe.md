@@ -360,6 +360,11 @@ Yours:
 - New methods on boa for anything shaped like the table. Filters name columns
   through `boamodel.Q` (`Where("? = ?", boamodel.Q.FacturationFacture.ID, …)`),
   never a string literal.
+- A filter that decides which rows exist at all (a soft-delete flag, for
+  instance) must be in the repository query, because a use case that forgets
+  it would show deleted rows. It is not a business rule. On a nullable flag,
+  write it null-safe, because `= false` drops the `NULL` rows:
+  `Where("? IS NOT TRUE", boamodel.Q.<Model>.Deleted)`.
 - A select that fits no model (aggregates, a CTE, several tables): a named
   query in `dao/sqlc/query.sql`, then hand `db:schema:dump` and
   `generate:sqlc` to the user. Keep the unit of work in a `uow` field, call
