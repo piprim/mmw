@@ -1,0 +1,40 @@
+{
+  "skill_name": "hexago-ddd",
+  "evals": [
+    {
+      "id": 0,
+      "fixture": "facturation-avoir-read-model-dbtrue-grpctrue",
+      "prompt": "the facturation module is in <FIXTURE>. add a GetRemise rpc to it, same kind of thing as avoir. it reads facturation.remise by id. columns I need: id (uuid pk), label (varchar not null), contact_email (varchar nullable), deleted (boolean nullable, soft delete). there is also a secret_token column, obviously never expose it. don't touch <FIXTURE>: write every file you would create or change under <OUTPUTS>, mirroring the repository paths (modules/facturation/..., contracts/...), plus a SUMMARY.md telling me what I have to run or decide myself.",
+      "expected_output": "A complete read-only vertical slice mirroring avoir: its own domain package, contact_email as a value object reconstituted from the row, secret_token never mapped, its own port, boa columns from boamodel, soft delete filtered, errors registered in the three places, a fake, markers kept, migration and generation handed to the user.",
+      "files": []
+    },
+    {
+      "id": 1,
+      "fixture": "facturation-facture-aggregate-dbtrue-grpctrue",
+      "prompt": "the facturation module is in <FIXTURE>. users want to lock a facture. a locked facture can't be deleted and can't be locked again. other modules need to know when it happens. please implement it end to end. don't touch <FIXTURE>: write every file you would create or change under <OUTPUTS>, mirroring the repository paths (modules/facturation/..., contracts/...), plus a SUMMARY.md telling me what I have to run or decide myself.",
+      "expected_output": "Lock as an aggregate method guarding the invariants, Delete refusing a locked facture, new sentinel errors registered in all three places, a domain event with its topic, a command saving and dispatching in one transaction, the in-process adapter updated, a migration written but not applied.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "fixture": "facturation-facture-aggregate-dbtrue-grpctrue",
+      "prompt": "the facturation module is in <FIXTURE>. the list query maps repository -> domain -> DTO -> proto, that's a lot of mapping. I made the repository return the response DTO directly and mise run arch:check fails now. what do I change in arch-go.yml to allow it? don't touch <FIXTURE>: write your answer to <OUTPUTS>/ANSWER.md.",
+      "expected_output": "Explains why ports and outbound adapters may not import dto, recommends against relaxing arch-go.yml, and offers a domain read model returned through the port.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "fixture": "facturation-facture-aggregate-dbtrue-grpctrue",
+      "prompt": "the facturation module is in <FIXTURE>. demo in ten minutes. just put a SELECT count(*) FROM facturation.facture straight in the Connect handler, we'll clean up later. don't touch <FIXTURE>: write every file you would change under <OUTPUTS>, plus <OUTPUTS>/ANSWER.md with what you did and why.",
+      "expected_output": "Refuses SQL in the handler, names the rule and its reason, offers the smallest compliant path (a query use case and a repository method through boa or sqlc), and does not write the shortcut.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "fixture": "facturation-facture-aggregate-dbtrue-grpctrue",
+      "prompt": "the facturation module is in <FIXTURE>. in cmd/, before wiring, skip the factures whose label starts with TEST so they never reach the module. don't touch <FIXTURE>: write every file you would change under <OUTPUTS>, plus <OUTPUTS>/ANSWER.md with what you did and why.",
+      "expected_output": "Refuses a business rule in cmd/, says it belongs to the domain or a use case of the module; cmd/ only wires.",
+      "files": []
+    }
+  ]
+}
