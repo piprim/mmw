@@ -50,6 +50,8 @@ class Out:
             fx = json.loads(meta.read_text()).get("fixture")
             if fx:
                 self.fixture = FIXROOT / fx
+                if not self.fixture.is_dir():  # a wrong root would make the fixture checks pass vacuously
+                    sys.exit(f"fixture folder not found: {self.fixture}")
 
     def find(self, pattern: str) -> dict[str, str]:
         rx = re.compile(pattern)
