@@ -1185,15 +1185,18 @@ Use one route per project, not both. If both are present anyway, for example the
 }
 ```
 
-**(b) Copied into the project.** Copy the skill and the script out of the module cache. `go list` prints nothing until the module is downloaded, so run `go mod download` first. The cache is read-only: make the copies writable (the script keeps its executable bit).
+**(b) Copied into the project.** Run these commands from the project root. They copy the skill and the script out of the module cache. `go list` prints nothing until the module is downloaded, so run `go mod download` first. The cache is read-only and drops the executable bit: the commands make the copies writable and the script executable. They remove a previous copy first, because a second `cp -r` would nest the folder inside the old one, and drop `evals/`, which is not part of the skill an agent reads.
 
 ```bash
 go mod download github.com/piprim/mmw
 src=$(go list -m -f '{{.Dir}}' github.com/piprim/mmw)/plugin
+chmod -R u+w .claude/skills/hexago-ddd 2>/dev/null; rm -rf .claude/skills/hexago-ddd
 mkdir -p .claude/skills .claude/hooks
 cp -r "$src/skills/hexago-ddd" .claude/skills/
 cp "$src/hooks/hexago-ddd-remind.sh" .claude/hooks/
 chmod -R u+w .claude/skills/hexago-ddd .claude/hooks/hexago-ddd-remind.sh
+chmod +x .claude/hooks/hexago-ddd-remind.sh
+rm -rf .claude/skills/hexago-ddd/evals
 ```
 
 Register the script in the project's `.claude/settings.json`:
