@@ -16,7 +16,7 @@ import (
 )
 
 // main must not import the module root: the root imports the postgres
-// adapter, which does not build until boa:generate has run on the table this
+// adapter, which does not build until generate:boa has run on the table this
 // command creates.
 func main() {
 	conf, err := loadConfig()

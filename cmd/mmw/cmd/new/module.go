@@ -33,7 +33,7 @@ func NewModuleCmd() *cobra.Command {
 		Long: `Renders modules/<name>/ with one slice (shape=aggregate, read-model or
 gateway; a module without database only takes gateway), its proto under
 contracts/proto/<name>/v1, registers the module in go.work and mise.toml, then
-runs buf:generate, go mod tidy and go work sync.
+runs generate:buf, go mod tidy and go work sync.
 
 With --var for every required variable (name, entity) the TUI is skipped.
 An external --template directory holds module/ and slice/ subdirectories.
@@ -201,7 +201,7 @@ func printTableNote(name string, vars map[string]any) {
 	entity, _ := vars["Entity"].(string)
 	warnC.Printf("Note: create-table=false; the module expects table %s.%s with columns id BIGSERIAL PRIMARY KEY, "+
 		"label VARCHAR(200) NOT NULL CHECK (length(label) > 0), created_at/updated_at TIMESTAMPTZ NOT NULL DEFAULT now(); "+
-		"test:integration, the health check and boa:generate need it.\n", name, entity)
+		"test:integration, the health check and generate:boa need it.\n", name, entity)
 }
 
 func printNextSteps(name string, vars map[string]any, report scaffold.SliceReport) {
@@ -244,7 +244,7 @@ func printSliceNext(name string, vars map[string]any, report scaffold.SliceRepor
 	database, _ := vars["Database"].(bool)
 	switch {
 	case shape != scaffold.ShapeGateway:
-		infoC.Printf("  - cd modules/%s && mise run db:migrate:up && mise run boa:generate   (compiles only after)\n", name)
+		infoC.Printf("  - cd modules/%s && mise run db:migrate:up && mise run generate:boa   (compiles only after)\n", name)
 	case database:
 		infoC.Printf("  - cd modules/%s && mise run db:migrate:up   (outbox table)\n", name)
 	}

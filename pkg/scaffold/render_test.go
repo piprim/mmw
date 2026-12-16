@@ -232,7 +232,17 @@ func TestRender(t *testing.T) {
 		assertFileExists(t, same, "modules/facturation/internal/domain/facturation/facturation.go")
 		assertFileContains(t, same, "modules/facturation/internal/domain/facturation/facturation.go", "package facturation")
 	})
-	t.Run("boa:generate runs the repository's bungen fork", func(t *testing.T) {
+	t.Run("generated tasks use the generate: prefix", func(t *testing.T) {
+		mise := mod + "/mise.toml"
+		for _, name := range []string{"generate:buf", "generate:sqlc", "generate:boa", "generate:sql"} {
+			t.Run(name, func(t *testing.T) { assertFileContains(t, dir, mise, `[tasks."`+name+`"]`) })
+		}
+		for _, tool := range []string{"buf", "sqlc", "boa", "sql"} {
+			old := tool + ":generate" // built, so the repo-wide grep for the old spelling stays empty
+			t.Run("no "+old, func(t *testing.T) { assertFileNotContains(t, dir, mise, old) })
+		}
+	})
+	t.Run("generate:boa runs the repository's bungen fork", func(t *testing.T) {
 		// Upstream bungen on PATH ignores --template and --presence.
 		assertFileContains(t, dir, mod+"/mise.toml", "go run {{config_root}}/../../tools/bungen/main.go model")
 		assertFileNotContains(t, dir, mod+"/mise.toml", "\n  bungen model")
@@ -247,7 +257,7 @@ func TestRender(t *testing.T) {
 
 	t.Run("cmd/migration does not import the module root", func(t *testing.T) {
 		// The root imports the postgres adapter, which does not build until
-		// boa:generate has run on the migrated table.
+		// generate:boa has run on the migrated table.
 		assertFileNotContains(t, dir, mod+"/cmd/migration/migrate.go", `"ovya.fr/rcv/facturation"`)
 		assertFileContains(t, dir, mod+"/cmd/migration/migrate.go", "migrations.Schema")
 		assertFileContains(t, dir, mod+"/internal/infra/persistence/migrations/migrations.go", `const Schema = "facturation"`)
@@ -562,7 +572,7 @@ func TestRenderMatrix(t *testing.T) {
 				assertFileNotExists(t, dir, mod+"/internal/application/ports/events.go")
 				assertFileNotExists(t, dir, mod+"/internal/adapters/outbound/events/outbox_dispatcher.go")
 				assertFileNotContains(t, dir, mod+"/internal/testhelpers/fakes.go", "PassthroughUoW")
-				assertFileNotContains(t, dir, mod+"/mise.toml", "boa:generate")
+				assertFileNotContains(t, dir, mod+"/mise.toml", "generate:boa")
 				assertFileNotContains(t, dir, mod+"/mise.toml", "DB_URL")
 				assertFileNotExists(t, dir, mod+"/cmd/migration/migrate.go")
 				assertFileNotExists(t, dir, mod+"/sqlc.yaml")

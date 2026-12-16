@@ -31,7 +31,7 @@ func NewSliceCmd() *cobra.Command {
 		Use:   "slice [MODULE]",
 		Short: "Add a slice to an existing module",
 		Long: `Renders one more slice (domain, application, adapters, proto, migrations) into
-modules/<module>/, wires it at the module's markers, then runs buf:generate,
+modules/<module>/, wires it at the module's markers, then runs generate:buf,
 go mod tidy and go work sync. Without a module the TUI asks for it.
 
 database and grpc come from the module tree; shape is aggregate, read-model or

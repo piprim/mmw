@@ -13,7 +13,7 @@ import (
 // and stops at the first failure. The files already written stay in place so
 // the user can finish by hand.
 //
-//  1. mise run buf:generate (repository root): emits contracts/go/network/<name>
+//  1. mise run generate:buf (repository root): emits contracts/go/network/<name>
 //     and contracts/go/application/<name>; needs protoc-gen-go-contracts and network.
 //  2. go mod tidy (modules/<name>): fills the indirect requirements and go.sum.
 //  3. go work sync (repository root).
@@ -21,7 +21,7 @@ func PostGenerate(ctx context.Context, out, errOut io.Writer, repoRoot, name str
 	moduleDir := filepath.Join(repoRoot, "modules", name)
 
 	steps := []step{
-		{repoRoot, "mise run buf:generate", []string{"mise", "run", "buf:generate"}},
+		{repoRoot, "mise run generate:buf", []string{"mise", "run", "generate:buf"}},
 		{moduleDir, "go mod tidy", []string{"go", "mod", "tidy"}},
 		{repoRoot, "go work sync", []string{"go", "work", "sync"}},
 	}

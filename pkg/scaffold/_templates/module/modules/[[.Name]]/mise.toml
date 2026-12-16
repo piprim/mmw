@@ -79,7 +79,7 @@ run = "go tool mmw check pre-commit --modified"
 alias = "pc"
 
 [tasks.generate]
-depends = ["buf:generate"]
+depends = ["generate:buf"]
 description = "Generate code from protobuf definitions and Go enums"
 run = """
 #!/usr/bin/env bash
@@ -99,7 +99,7 @@ run = """
 description = "Generate Go mocks for application ports"
 run = "mockery"
 
-[tasks."buf:generate"]
+[tasks."generate:buf"]
 description = "Generate the protocol buffer code of this module only (Go types and Connect stubs)"
 run = """
 #!/usr/bin/env bash
@@ -263,7 +263,7 @@ run = "go run cmd/migration/*.go status"
 description = "Refresh the sqlc schema (schema.sql) from the live database"
 run = "{{config_root}}/scripts/common/pg-dump-schema-sqlc.sh {{config_root}}"
 
-[tasks."sqlc:generate"]
+[tasks."generate:sqlc"]
 description = "Generate the sqlc package from query.sql (needs DB_URL reachable)"
 run = "sqlc generate"
 
@@ -271,7 +271,7 @@ run = "sqlc generate"
 description = "Vet the sqlc queries against the live database"
 run = "sqlc vet"
 
-[tasks."boa:generate"]
+[tasks."generate:boa"]
 description = "Generate the boamodel package from the database (needs DB_URL reachable; uses the repository's tools/bungen fork)"
 # One run per file. Each <name>.go comes from <name>.go.tmpl. The shipped
 # files were rendered by the scaffold; the first real run rewrites them with
@@ -288,9 +288,9 @@ for name in models columns q; do
 done
 """
 
-[tasks."sql:generate"]
+[tasks."generate:sql"]
 description = "Generate the boamodel and sqlc packages"
-depends = ["boa:generate", "sqlc:generate"]
+depends = ["generate:boa", "generate:sqlc"]
 
 [[- end]]
 

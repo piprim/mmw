@@ -855,7 +855,7 @@ application's `main` wires it. `create-table` is ignored without a database.
 
 With a database, the `dao/boamodel` ships pre-rendered; `go test -tags integration ./pkg/scaffold/`
 (Docker, and the repository's `tools/bungen` fork or `BUNGEN`) proves it equals bungen's output, and
-`SCAFFOLD_UPDATE_BOAMODEL=1` refreshes it. Its `boa:generate` task targets
+`SCAFFOLD_UPDATE_BOAMODEL=1` refreshes it. Its `generate:boa` task targets
 `-t '<name>.event,<name>.<entity>'` explicitly, not `<name>.*`, because
 goose's `<name>.goose_db_version` lives in the module schema and bungen has no
 exclude flag; a new table is added to that list (`mmw new slice` appends it).
@@ -899,7 +899,7 @@ module path, then:
 
 1. renders `modules/<name>/`, `contracts/proto/<name>/v1/<entity>.proto`, `contracts/proto/<name>/v1/errors.proto` and `contracts/buf.gen.<name>.yaml`
 2. adds the module to `go.work` and the root `mise.toml`
-3. runs `mise run buf:generate` (root), `go mod tidy` (module), `go work sync` (root), stopping at the first failure and keeping the files
+3. runs `mise run generate:buf` (root), `go mod tidy` (module), `go work sync` (root), stopping at the first failure and keeping the files
 4. prints the `initModules` snippet for the application's `main.go` (it omits `DBPool` and `AuthSvc` when the shape has no database or no gRPC) and the next commands (`mise run stow`, `db:migrate:up`, `arch:check`, `lint`, `test:unit`)
 
 Names follow `^[a-z][a-z0-9]*$`; neither may be a Go keyword, the name may not
@@ -912,7 +912,7 @@ identifier or template import name (`domain`, `label`, `snapshot`, `deleted`,
 With `create-table=false` the module still expects table `<name>.<entity>` with
 columns `id BIGSERIAL PRIMARY KEY`, `label VARCHAR(200) NOT NULL CHECK (length(label) > 0)`,
 `created_at`/`updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`; `test:integration`,
-the health check and `boa:generate` need it.
+the health check and `generate:boa` need it.
 
 ```bash
 mmw new module --var name=facturation --var entity=facture --var create-table=false
@@ -938,7 +938,7 @@ without a database, `aggregate` otherwise. `create-table` is ignored for
 
 It refuses when `internal/domain/<entity>/` or the slice's proto already
 exists. Then it renders the slice files, wires the module, and runs
-`mise run buf:generate`, `go mod tidy`, `go work sync`.
+`mise run generate:buf`, `go mod tidy`, `go work sync`.
 
 **Markers.** Module-level files that list every slice carry a marker line; the
 snippet is inserted on the line before it and the marker stays:
@@ -964,7 +964,7 @@ prints each snippet it could not insert ("Not wired: add to <file> before
 
 **Red until generated.** An `aggregate` or `read-model` slice does not compile
 (`postgres/<entity>_*`) until you run `mise run db:migrate:up` and
-`mise run boa:generate` in the module. A `gateway` slice compiles at once. Then
+`mise run generate:boa` in the module. A `gateway` slice compiles at once. Then
 `arch:check`, `lint`, `test:unit`. `db:migrate:up` stays runnable while the
 module is red: `cmd/migration` takes its schema from `migrations.Schema` and
 does not import the module's root package, which imports the postgres adapter.

@@ -43,8 +43,8 @@ mise run test:integration   # needs Docker
 ```bash
 mise run db:migrate:up      # applies the migrations to DB_URL
 mise run db:schema:dump     # writes dao/schema.sql for sqlc
-mise run boa:generate       # regenerates dao/boamodel after a migration (repository's tools/bungen)
-mise run sqlc:generate      # regenerates dao/sqlc from query.sql
+mise run generate:boa       # regenerates dao/boamodel after a migration (repository's tools/bungen)
+mise run generate:sqlc      # regenerates dao/sqlc from query.sql
 ```
 [[- end]]
 
