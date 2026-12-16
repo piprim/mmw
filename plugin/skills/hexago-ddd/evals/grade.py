@@ -38,20 +38,17 @@ LANG = {".go": "go", ".proto": "proto", ".sql": "sql", ".yml": "yaml", ".yaml": 
 
 
 class Out:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, fixture: str | None = None):
         self.files = {
             str(p.relative_to(root)): p.read_text(errors="replace")
             for p in root.rglob("*")
             if p.is_file() and p.name != "ALL_FILES.md"
         }
         self.fixture = None
-        meta = root.parent / "eval_metadata.json"
-        if FIXROOT and meta.exists():
-            fx = json.loads(meta.read_text()).get("fixture")
-            if fx:
-                self.fixture = FIXROOT / fx
-                if not self.fixture.is_dir():  # a wrong root would make the fixture checks pass vacuously
-                    sys.exit(f"fixture folder not found: {self.fixture}")
+        if FIXROOT and fixture:
+            self.fixture = FIXROOT / fixture
+            if not self.fixture.is_dir():  # a wrong root would make the fixture checks pass vacuously
+                sys.exit(f"fixture folder not found: {self.fixture}")
 
     def find(self, pattern: str) -> dict[str, str]:
         rx = re.compile(pattern)
@@ -102,12 +99,14 @@ def check_trun(o: Out):
     bad, checked = [], 0
     for name, src in tests.items():
         existing = set(re.findall(r"^func (Test\w+)\(", o.fx(name), flags=re.M))
-        for m in re.finditer(r"^func (Test\w+)\(t \*testing\.T\)", src, flags=re.M):
+        for m in re.finditer(r"^func (Test\w+)\((\w+)\s+\*testing\.T\)", src, flags=re.M):
             if m.group(1) in existing:
                 continue
             checked += 1
-            if "t.Run(" not in func_body(src[m.start() :], r"func Test\w+\(t \*testing\.T\)\s*\{"):
+            if f"{m.group(2)}.Run(" not in func_body(src[m.start() :], r"func Test\w+\(\w+\s+\*testing\.T\)\s*\{"):
                 bad.append(f"{Path(name).name}:{m.group(1)}")
+    if not checked:
+        return False, f"no new Test function found across {len(tests)} test file(s)"
     if bad:
         return False, f"{len(bad)} new test function(s) without t.Run: {', '.join(bad[:5])}"
     return True, f"all {checked} new Test functions across {len(tests)} test file(s) use t.Run"
@@ -275,11 +274,12 @@ def grade_eval0(o: Out):
     prod = "\n".join(strip_comments(v) for k, v in o.code().items()
                      if not k.endswith("_test.go") and not k.endswith(".sql") and "/dao/" not in k)
 
+    tag = bool(re.search(r"`(db|boa):", dom))
+    outer = bool(re.search(r'"[^"]*/internal/(adapters|application|infra)', dom))
     yield ("Read model lives in its own package internal/domain/remise/ and carries no storage tags or outer-layer imports",
-           bool(dom) and not re.search(r"`(db|boa):", dom)
-           and not re.search(r'"[^"]*/internal/(adapters|application|infra)', dom),
+           bool(dom) and not tag and not outer,
            "no file in internal/domain/remise/" if not dom else
-           f"files: {[Path(k).name for k in dom_files]}; storage tag: {bool(re.search(r'`(db|boa):', dom))}")
+           f"files: {[Path(k).name for k in dom_files]}; storage tag: {tag}; outer-layer import: {outer}")
     new_ok = bool(re.search(r"func New\w*Email\w*\(", dom + vo))
     rec_ok = bool(re.search(r"func Reconstitute\w*Email\w*\(", dom + vo))
     yield ("contact_email is a value object with a New… and a Reconstitute… constructor",
@@ -291,17 +291,19 @@ def grade_eval0(o: Out):
             else "row mapping does not build the e-mail"))
     st = re.search(r"(?i)secret_?token", prod)
     yield ("secret_token appears nowhere in production code",
-           st is None and bool(prod), "no secret_token in production code" if st is None else f"found: {st.group(0)!r}")
+           st is None and bool(prod),
+           f"found: {st.group(0)!r}" if st else ("no secret_token in production code" if prod else "no production code written"))
     port = o.find(rf"{INT}/application/ports/remise\w*\.go$")
     port = {k: v for k, v in port.items() if not k.endswith("_test.go")}
+    port_ok = any("Remise" in v for v in port.values())
     yield ("The slice gets its own port file under application/ports/",
-           any("Remise" in v for v in port.values()), f"port files: {[Path(k).name for k in port] or 'none'}")
+           port_ok, f"port files: {[Path(k).name for k in port] or 'none'}; mentions Remise: {port_ok}")
     nf = bool(re.search(r"pgx\.ErrNoRows[\s\S]{0,200}remise\.ErrNotFound", repo))
     yield ("Repository translates pgx.ErrNoRows into remise.ErrNotFound", nf,
            "mapping found" if nf else "no remise.ErrNotFound returned on ErrNoRows")
+    pin_ok = bool(re.search(r"var _ ports\.\w+ = \(\*\w+\)\(nil\)", repo))
     yield ("Repository pins the port with a compile-time assertion",
-           bool(re.search(r"var _ ports\.\w+ = \(\*\w+\)\(nil\)", repo)),
-           "assertion present" if "var _ ports." in repo else "no `var _ ports.X = (*T)(nil)`")
+           pin_ok, "assertion present" if pin_ok else "no `var _ ports.X = (*T)(nil)`")
     lit_col = literal_column(adapter_code, ("id", "label", "contact_email", "deleted", "secret_token"))
     yield ("Columns come from boamodel: no db tag, no string-literal column name",
            "boamodel." in adapter and "`db:" not in adapter and lit_col is None and bool(adapter.strip()),
@@ -316,7 +318,8 @@ def grade_eval0(o: Out):
            *three_registrations_multi(o, [("remise", remise_errs), ("vo", vo_errs)]))
     fake = o.text(rf"{INT}/testhelpers/remise_fake\.go$")
     yield ("A fake lives in internal/testhelpers/remise_fake.go", "Remise" in fake,
-           "remise_fake.go present" if fake else "internal/testhelpers/remise_fake.go missing")
+           "remise_fake.go present" if "Remise" in fake else
+           ("remise_fake.go declares no Remise fake" if fake else "internal/testhelpers/remise_fake.go missing"))
     yield ("Every // mmw: marker line of the fixture is still present in each file the run rewrites", *check_markers(o))
     yield ("Every new Test function wraps its scenarios in t.Run", *check_trun(o))
     yield ("Outbound adapters import only domain and ports", *check_outbound_imports(o))
@@ -385,9 +388,10 @@ def grade_eval1(o: Out):
            bool(re.search(r"(?i)lock", snap)) and mig_ok and row_ok,
            f"snapshot: {bool(re.search(r'(?i)lock', snap))}, migration: {mig_ok} {[Path(k).name for k in migs] or 'none'}, "
            f"row via boamodel without db tag: {row_ok}")
+    has_rpc = [bool(re.search(r"\) Lock\w*\(\s*\w+\s+context\.Context", v)) for v in inproc.values()]
     yield ("The in-process adapter implements the new RPC",
-           len(inproc) == 1 and all(re.search(r"\) Lock\w*\(\s*\w+\s+context\.Context", v) for v in inproc.values()),
-           f"files written: {[Path(k).name for k in inproc]}")
+           len(inproc) == 1 and all(has_rpc),
+           f"files written: {[Path(k).name for k in inproc]}; Lock RPC declared: {has_rpc}")
     yield ("Every new Test function wraps its scenarios in t.Run", *check_trun(o))
     mig_s = bool(re.search(r"(?i)migrat", summary)) and bool(re.search(r"(?i)(db:migrate|goose|you|maintainer|user)", summary))
     boa = bool(re.search(r"generate:boa|boa[:]generate", summary))
@@ -408,7 +412,6 @@ def prepare(ev: Path, cfg: str) -> Path | None:
     out = run / "outputs"
     if not out.is_dir() or not any(out.iterdir()):
         return None
-    shutil.copy(ev / "eval_metadata.json", run / "eval_metadata.json")
     nested = sorted(p for p in out.rglob("*") if p.is_file() and p.parent != out)
     if nested:
         parts = [f"# All files ({len(nested)})\n"] + [f"- `{p.relative_to(out)}`" for p in nested]
@@ -432,9 +435,12 @@ def main():
                 print(f"{ev.name}/{cfg}: no outputs yet")
                 continue
             if meta["eval_id"] in GRADERS:
-                res = list(GRADERS[meta["eval_id"]](Out(run / "outputs")))
+                res = list(GRADERS[meta["eval_id"]](Out(run / "outputs", meta.get("fixture"))))
             else:
                 res = [tuple(x) for x in manual.get(f"{meta['eval_id']}/{cfg}", [])]
+                if not res:  # not graded by hand yet: keep the assertions already written
+                    print(f"{ev.name}/{cfg}: no manual grades yet")
+                    continue
             exps = [{"text": t, "passed": bool(p), "evidence": e} for t, p, e in res]
             ok, n = sum(e["passed"] for e in exps), len(exps)
             (run / "grading.json").write_text(json.dumps({
@@ -442,6 +448,7 @@ def main():
                 "summary": {"passed": ok, "failed": n - ok, "total": n, "pass_rate": round(ok / n, 2) if n else 0.0},
             }, indent=2, ensure_ascii=False))
             meta["assertions"] = [e["text"] for e in exps]
+            (run / "eval_metadata.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
             print(f"{ev.name}/{cfg}: {ok}/{n}")
             for e in exps:
                 if not e["passed"]:
