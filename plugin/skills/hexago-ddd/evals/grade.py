@@ -325,6 +325,15 @@ def grade_eval0(o: Out):
     yield ("Summary prescribes generate:buf at the repository root", *summary_generation(summary))
 
 
+def lock_method_body(agg: str) -> str:
+    """Body of the method that locks: `Lock` exactly, else the first Lock… method returning
+    error (a getter such as LockedAt() or IsLocked() is not the method under test)."""
+    ms = list(re.finditer(r"func \(\w+ \*Facture\) (Lock\w*)\([^)]*\)([^{]*)\{", agg))
+    pick = next((m for m in ms if m.group(1) == "Lock"), None) or next(
+        (m for m in ms if re.search(r"\berror\b", m.group(2))), None)
+    return func_body(agg, re.escape(pick.group(0))) if pick else ""
+
+
 def grade_eval1(o: Out):
     dom_files = {k: v for k, v in o.find(rf"{INT}/domain/facture/[^/]+\.go$").items() if not k.endswith("_test.go")}
     agg = o.text(rf"{INT}/domain/facture/facture\.go$")
@@ -340,7 +349,7 @@ def grade_eval1(o: Out):
     inproc = o.find(r"inbound/inproc/facture_contract_adapter\.go$")
     migs = o.find(r"migrations/scripts/.*\.sql$")
 
-    lock = func_body(agg, r"func \(\w+ \*Facture\) Lock\w*\([^)]*\)[^{]*\{")
+    lock = lock_method_body(agg)
     refuses = bool(re.search(r"(?i)if\s[^{]*lock[^{]*\{[^}]*return[^}]*\bErr\w*", lock))
     yield ("Facture has a Lock method that refuses an already locked facture with a sentinel error",
            bool(lock) and refuses, "guard present" if (lock and refuses) else
@@ -375,7 +384,7 @@ def grade_eval1(o: Out):
            f"snapshot: {bool(re.search(r'(?i)lock', snap))}, migration: {mig_ok} {[Path(k).name for k in migs] or 'none'}, "
            f"row via boamodel without db tag: {row_ok}")
     yield ("The in-process adapter implements the new RPC",
-           len(inproc) == 1 and all(re.search(r"\) Lock\w*\(", v) for v in inproc.values()),
+           len(inproc) == 1 and all(re.search(r"\) Lock\w*\(\s*\w+\s+context\.Context", v) for v in inproc.values()),
            f"files written: {[Path(k).name for k in inproc]}")
     yield ("Every new Test function wraps its scenarios in t.Run", *check_trun(o))
     mig_s = bool(re.search(r"(?i)migrat", summary)) and bool(re.search(r"(?i)(db:migrate|goose|you|maintainer|user)", summary))
