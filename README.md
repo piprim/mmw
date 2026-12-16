@@ -1171,7 +1171,7 @@ mise run install  # → $GOBIN/mmw
 mmw ships two pieces for coding agents, under `plugin/`:
 
 - the skill `hexago-ddd`: the hexagonal + DDD rules for Go written in a monolith built with mmw;
-- a Claude Code `PreToolUse` hook (`hexago-ddd-remind.sh`): the first time in a session that the agent is about to write a `.go` file in a project whose nearest `go.mod` requires `github.com/piprim/mmw`, it refuses that one write and tells the agent to load the skill. Later writes pass. It needs `jq`; without it, it stays silent and lets every write through.
+- a Claude Code `PreToolUse` hook (`hexago-ddd-remind.sh`): the first time in a session that each agent (the main one and every subagent) is about to write a `.go` file in a project whose nearest `go.mod` requires `github.com/piprim/mmw`, it refuses that one write and tells that agent to load the skill. Later writes of that agent pass. It needs `jq`; without it, it stays silent and lets every write through.
 
 Use one route per project, not both.
 

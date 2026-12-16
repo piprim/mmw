@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # backticks in messages and test patterns are literal
-# PreToolUse hook (Edit|Write): the first time in a session the agent writes a
-# .go file in a project that requires github.com/piprim/mmw, refuse that one
-# write and tell it to load the hexago-ddd skill. Any failure ends silent, exit 0.
+# PreToolUse hook (Edit|Write): the first time in a session each agent (the main
+# one, and each subagent) writes a .go file in a project that requires
+# github.com/piprim/mmw, refuse that one write and tell it to load the
+# hexago-ddd skill. Any failure ends silent, exit 0.
 # Usage: hexago-ddd-remind.sh [--also <skill>] [--self-test]
 set -u
 export LC_ALL=C
@@ -49,13 +50,14 @@ requires_mmw() {
 
 main() {
   command -v jq >/dev/null 2>&1 || exit 0
-  local in sid cwd fp
+  local in sid cwd fp aid
   in=$(cat 2>/dev/null) || exit 0
   [ -n "$in" ] || exit 0
-  IFS=$'\x1f' read -r sid cwd fp < <(printf '%s' "$in" | jq -r '
-    [(.session_id // "" | tostring), (.cwd // "" | tostring), (.tool_input.file_path // "" | tostring)]
+  IFS=$'\x1f' read -r sid cwd fp aid < <(printf '%s' "$in" | jq -r '
+    [(.session_id // "" | tostring), (.cwd // "" | tostring), (.tool_input.file_path // "" | tostring), (.agent_id // "" | tostring)]
     | join("\u001f")' 2>/dev/null) || true
   sid=${sid//[^A-Za-z0-9_-]/}
+  aid=${aid//[^A-Za-z0-9_-]/}
   [ -n "$fp" ] && [ -n "$sid" ] || exit 0
 
   # 2. absolute, normalised as text
@@ -96,8 +98,9 @@ main() {
   (umask 077; mkdir -p "$md") 2>/dev/null
   [ -d "$md" ] && [ -O "$md" ] && [ ! -L "$md" ] || exit 0
 
-  # 9. first write of the session: create the marker atomically, then refuse
+  # 9. first write of the session (of the agent, for a subagent): create the marker atomically, then refuse
   local mk=$md/hexago-ddd-$sid
+  [ -z "$aid" ] || mk=$mk.$aid
   [ -e "$mk" ] && exit 0
   (set -C; : >"$mk") 2>/dev/null || exit 0
 
@@ -203,6 +206,19 @@ require golang.org/x/text v0.1.0
   fresh; mkdir "$T/realdir"; ln -s "$T/realdir" "$T/link"; M=$T/link; run "$(js s "$T/p1/x.go")"; silent "marker folder that is a symlink is silent"
   fresh; M=$T/link/; run "$(js s "$T/p1/x.go")"; silent "marker folder given as symlink/ is silent"
   fresh; ARGS=(--also 'a"b'); run "$(js s "$T/p1/x.go")"; deny "--also a\"b still parses" 'a\"b'
+
+  # subagents share the session id but carry an agent_id: one reminder per agent
+  jsa() { jq -nc --arg s "$1" --arg f "$2" --arg a "$3" '{session_id:$s,cwd:"",agent_id:$a,tool_input:{file_path:$f}}'; }
+  fresh; run "$(jsa s "$T/p1/x.go" a1)"; deny "agent a1 refuses"
+  run "$(jsa s "$T/p1/x.go" a2)"; deny "other agent a2, same session, refuses too"
+  fresh; run "$(jsa s "$T/p1/x.go" a1)"; deny "agent a1 first call refuses"
+  run "$(jsa s "$T/p1/x.go" a1)"; silent "agent a1 second call is silent"
+  fresh; run "$(js s "$T/p1/x.go")"; deny "main session refuses"
+  run "$(jsa s "$T/p1/x.go" a1)"; deny "subagent of the same session refuses too"
+  run "$(js s "$T/p1/x.go")"; silent "main session again is silent"
+  fresh; run "$(js s "$T/p1/x.go")"; deny "main session refuses before empty-looking agent_id"
+  run "$(jsa s "$T/p1/x.go" ../..)"; silent "agent_id ../.. counts as main, silent"
+  if [ "$(ls "$M")" = hexago-ddd-s ] && [ ! -e "$T"/hexago-ddd-s ]; then ok "agent_id ../.. creates no other file"; else bad "agent_id ../.. creates no other file"; fi
 
   [ "$fails" = 0 ]
 }
