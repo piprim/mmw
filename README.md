@@ -219,6 +219,8 @@ Built-in routes (always on):
 |---|---|
 | `GET /debug/monit` | Health / readiness probe (JSON) |
 
+A failing health check answers `500` and reports a fixed `"unhealthy"` for its key. The cause is never sent to the caller: it is logged as `health check failed` with the check's name and the `request_id`. The checks run under the request's context.
+
 Routes available when `Config.DebugEnabled = true`:
 
 | Route | Purpose |
@@ -316,6 +318,8 @@ All middleware follows the standard `func(http.Handler) http.Handler` shape, ali
 
 Logs every request after it completes using structured `slog`. Generates or propagates an `X-Request-ID` header (UUID) and stores it in the request context so downstream handlers and the recovery middleware can correlate logs.
 
+A client-supplied `X-Request-ID` is kept only if it parses as a non-nil UUID, and is stored in canonical form (`urn:uuid:…`, braced or uppercase forms come out as plain lowercase). Anything else is replaced by a new UUID. The ID ends up in the logs, the response header and the reference shown to clients for an internal error (see [Internal errors and the request ID](#internal-errors-and-the-request-id)), so free text from a client never gets there.
+
 Log level is derived from the response status code:
 
 | Status range | Log level |
@@ -332,7 +336,13 @@ middleware.LoggingMiddleware(logger, logPayloads bool) Middleware
 
 **`RecoveryMiddleware`**
 
-Catches any `panic` that escapes a handler, wraps it in an `eris` error to capture the full stack trace, logs it at `ERROR` level with the correlated `request_id`, and writes a generic `500` JSON response. The stack trace is never forwarded to the client.
+Catches any `panic` that escapes a handler, wraps it in an `eris` error to capture the full stack trace, logs it at `ERROR` level with the correlated `request_id`, and answers `500` with a Connect-shaped internal error carrying that ID. The stack trace is never forwarded to the client.
+
+```json
+{"code":"internal","message":"internal error (ref 3f2a9c1e-…)"}
+```
+
+A Connect client reads this body as `Code.Internal`. When the context has no request ID (the middleware used without `LoggingMiddleware`), one is generated and used for both the log line and the response.
 
 ```go
 middleware.RecoveryMiddleware(logger) Middleware
@@ -433,6 +443,19 @@ Reads the request ID injected by `LoggingMiddleware` from any context downstream
 ```go
 reqID := middleware.GetRequestID(r.Context())
 ```
+
+`GetRequestID` returns `""` when `LoggingMiddleware` did not run (unit test, in-process call, handler mounted outside `server.NewHTTPServer`). Two helpers build on it:
+
+```go
+// The request ID of ctx, or a fresh UUID when it has none: never empty.
+id := middleware.RequestIDOrNew(ctx)
+
+// The only text a client receives for an internal error:
+// "internal error (ref <id>)".
+msg := middleware.InternalErrorMessage(id)
+```
+
+`AuthMiddleware` and `AppAuthorizationMiddleware` put `request_id` on their error and warning log lines, so a failure during token validation or the access check can be tied to the request's log line.
 
 #### Events
 
@@ -629,11 +652,43 @@ mux.Handle(path, authMiddleware(handler))
 
 **`NewErrorLoggingInterceptor`**
 
-A `connect.UnaryInterceptorFunc` that logs every handler error after the call returns, without altering the response seen by the client.
+A `connect.UnaryInterceptorFunc` that logs every handler error after the call returns, and hides internal errors from the client.
 
 ```go
-connect.WithInterceptors(pfconnect.NewErrorLoggingInterceptor(logger))
+connect.WithInterceptors(pfconnect.NewErrorLoggingInterceptor(
+    logger,
+    pfconnect.WithInternalErrorDetail(cfg.Environment.IsDevOrTesting()),
+))
 ```
+
+##### Internal errors and the request ID
+
+An internal error (a driver failure, a bug, an unexpected state) must not reach a client with its message chain. The interceptor separates what is logged from what is sent:
+
+| | Logged (server) | Sent (client) |
+|---|---|---|
+| Domain error (any code but `Internal` / `Unknown`) | `handler error` + `request_id`, procedure, cause | unchanged: its code, message, detail and metadata |
+| `CodeInternal`, `CodeUnknown`, or not a `*connect.Error` | `handler error` + `request_id`, procedure, cause with its stack trace | `CodeInternal`, message `internal error (ref <request id>)`, no detail, no metadata, nil response |
+
+The reference is the request ID of `LoggingMiddleware`, so a user who quotes it gives you the log line:
+
+```bash
+journalctl -u <unit> | grep 3f2a9c1e-…
+```
+
+The stack trace is printed on separate lines without `request_id`: the search finds the `handler error` line and its message chain, and the trace is on the lines below it.
+
+When the context has no request ID, the interceptor generates one and uses it for both the log line and the client, so the reference is never empty.
+
+**`WithInternalErrorDetail(bool)`** — `true` turns the replacement off and lets the full chain reach the client. It is meant for development and testing: pass `Environment.IsDevOrTesting()`. Replacement is the default, so a caller that passes no option is safe.
+
+**Every Connect handler of a module must be built with the interceptor.** A handler registered without it sends the full chain to the client and logs nothing. The module template wires it; a module with several services passes the same `connect.WithInterceptors(...)` option to each.
+
+**`connectErrorFrom` and unmapped codes** — when a domain error's code has no entry in the module's Connect code map, `connectErrorFrom` returns `CodeInternal` wrapping `unmapped domain error code <n>: <error>`, so the log names the code whose mapping is missing while the client gets the neutral message.
+
+**Streaming** — the interceptor is unary only: a `connect.UnaryInterceptorFunc` does nothing for streaming handlers. The first streaming RPC must come with a full `connect.Interceptor` that logs and redacts the same way (see `TODO(streaming)` in `interceptors.go` and `todo.md`).
+
+A panic never reaches the interceptor: `RecoveryMiddleware` answers it with the same message shape and reference.
 
 **Why it exists — the wrapping problem**
 
@@ -666,7 +721,7 @@ if errors.As(err, &connectErr) {
         errToLog = cause // original eris error, stack trace intact
     }
 }
-logger.Error("handler error", "procedure", req.Spec().Procedure, "err", errToLog)
+logger.Error("handler error", "request_id", id, "procedure", req.Spec().Procedure, "err", errToLog)
 ```
 
 **Error flow summary**
@@ -676,10 +731,12 @@ Handler returns connectErrorFrom(err)
     │
     ├── Interceptor fires (post-call)
     │     ├── unwraps *connect.Error → recovers eris cause
-    │     └── logs procedure + full stack trace at ERROR
+    │     ├── logs request_id + procedure + full stack trace at ERROR
+    │     └── internal error → replaced by "internal error (ref <request id>)"
     │
     └── Connect framework serialises *connect.Error → HTTP response
-          (client sees gRPC code + proto detail, never the stack trace)
+          (client sees gRPC code + proto detail for a domain error,
+           the neutral message for an internal one, never the stack trace)
 ```
 
 The interceptor is registered when building the Connect handler in `billing.go`:
@@ -687,7 +744,10 @@ The interceptor is registered when building the Connect handler in `billing.go`:
 ```go
 path, handler := billingv1connect.NewInvoiceServiceHandler(
     connecthandler.NewInvoiceHandler(invoiceService),
-    connect.WithInterceptors(pfconnect.NewErrorLoggingInterceptor(infra.Logger)),
+    connect.WithInterceptors(pfconnect.NewErrorLoggingInterceptor(
+        infra.Logger,
+        pfconnect.WithInternalErrorDetail(cfg.Environment.IsDevOrTesting()),
+    )),
 )
 ```
 
@@ -773,7 +833,7 @@ type Server struct {
 }
 ```
 
-`Environment` — typed string enum with `IsDev()` / `IsValid()` helpers and `UnmarshalText` support; valid values are `development`, `staging`, `production`, `testing`, `formation`.
+`Environment` — typed string enum with `IsDev()` / `IsDevOrTesting()` / `IsValid()` helpers and `UnmarshalText` support; valid values are `development`, `staging`, `production`, `testing`, `formation`.
 
 **Testing:** swap the embedded FS for an in-memory `fstest.MapFS` to avoid touching the filesystem:
 

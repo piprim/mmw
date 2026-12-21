@@ -2,7 +2,9 @@ package server_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +22,7 @@ import (
 
 	pfconfig "github.com/piprim/mmw/pkg/platform/config"
 	"github.com/piprim/mmw/pkg/platform/handover"
+	"github.com/piprim/mmw/pkg/platform/middleware"
 	"github.com/piprim/mmw/pkg/platform/server"
 )
 
@@ -76,6 +80,71 @@ func TestHTTPServer_originGuard(t *testing.T) {
 
 		assert.Equal(t, "true", rec.Header().Get("Access-Control-Allow-Credentials"))
 		assert.False(t, *reached, "the preflight is answered by the CORS layer")
+	})
+}
+
+func TestHTTPServer_monit(t *testing.T) {
+	// monit calls /debug/monit on a server whose only health check is fn.
+	monit := func(t *testing.T, fn func(context.Context) (any, error)) (*httptest.ResponseRecorder, string) {
+		t.Helper()
+
+		var logs bytes.Buffer
+		srv := server.NewHTTPServer(server.HTTPServerInfra{
+			Config:    &pfconfig.Server{Host: "localhost"},
+			Handler:   http.NotFoundHandler(),
+			Logger:    slog.New(slog.NewTextHandler(&logs, nil)),
+			HealthFns: server.HealthFns{"database": fn},
+		})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/debug/monit", nil))
+
+		return rec, logs.String()
+	}
+	failing := func(context.Context) (any, error) {
+		return nil, errors.New("dial tcp 10.0.0.5:5432: connection refused")
+	}
+
+	t.Run("a failing check reports unhealthy, not the error text", func(t *testing.T) {
+		rec, _ := monit(t, failing)
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.JSONEq(t, `{"database": "unhealthy", "health": 0}`, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), "10.0.0.5")
+	})
+
+	t.Run("the cause is logged with the check's name and the request ID", func(t *testing.T) {
+		rec, logs := monit(t, failing)
+
+		var line string
+		for l := range strings.SplitSeq(logs, "\n") {
+			if strings.Contains(l, "health check failed") {
+				line = l
+			}
+		}
+		require.NotEmpty(t, line, "no \"health check failed\" line in:\n%s", logs)
+		require.NotEmpty(t, rec.Header().Get("X-Request-ID"))
+		assert.Contains(t, line, "check=database")
+		assert.Contains(t, line, "10.0.0.5")
+		assert.Contains(t, line, "request_id="+rec.Header().Get("X-Request-ID"))
+	})
+
+	t.Run("the check runs under the request context", func(t *testing.T) {
+		var seen string
+		rec, _ := monit(t, func(ctx context.Context) (any, error) {
+			seen = middleware.GetRequestID(ctx)
+
+			return "ok", nil
+		})
+
+		require.NotEmpty(t, seen)
+		assert.Equal(t, rec.Header().Get("X-Request-ID"), seen)
+	})
+
+	t.Run("a healthy check keeps its value and status 200", func(t *testing.T) {
+		rec, _ := monit(t, func(context.Context) (any, error) { return "ok", nil })
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"database": "ok", "health": 42}`, rec.Body.String())
 	})
 }
 

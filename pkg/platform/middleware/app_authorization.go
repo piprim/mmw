@@ -33,14 +33,17 @@ func AppAuthorizationMiddleware(application string, check AccessChecker, logger 
 
 			allowed, err := check(r.Context(), userID, application)
 			if err != nil {
-				logger.Error("application access check failed", "err", err, "user_id", userID, "application", application)
+				logger.Error("application access check failed",
+					"request_id", GetRequestID(r.Context()), "err", err, "user_id", userID, "application", application)
 				writeUnavailable(w)
 
 				return
 			}
 
 			if !allowed {
-				logger.Warn("application access denied", "user_id", userID, "application", application, "path", r.URL.Path)
+				logger.Warn("application access denied",
+					"request_id", GetRequestID(r.Context()),
+					"user_id", userID, "application", application, "path", r.URL.Path)
 				writeForbidden(w)
 
 				return

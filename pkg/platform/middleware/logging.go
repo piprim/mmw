@@ -93,10 +93,13 @@ func LoggingMiddleware(logger *slog.Logger, logPayloads bool) Middleware {
 
 			start := time.Now()
 
-			// Generate or extract a Request ID
-			requestID := r.Header.Get("X-Request-ID")
-			if requestID == "" {
-				requestID = uuid.New().String()
+			// The client's X-Request-ID is kept only as a non-nil UUID, in
+			// canonical form: it ends up in the logs, the response header and
+			// the reference shown for an internal error, so free text from a
+			// client must never get there.
+			requestID := uuid.NewString()
+			if u, err := uuid.Parse(r.Header.Get("X-Request-ID")); err == nil && u != uuid.Nil {
+				requestID = u.String()
 			}
 
 			w.Header().Set("X-Request-ID", requestID)

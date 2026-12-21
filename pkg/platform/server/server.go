@@ -53,9 +53,9 @@ func NewHTTPServer(infra HTTPServerInfra) *HTTPServer {
 	mux := http.NewServeMux()
 
 	// Health and readiness probes (always available).
-	mux.HandleFunc("GET /debug/monit", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /debug/monit", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		msgs, hasErr := getMonitMessages(infra.HealthFns)
+		msgs, hasErr := getMonitMessages(r.Context(), infra.Logger, infra.HealthFns)
 
 		// Must be write before writing the response
 		if hasErr {
@@ -121,14 +121,18 @@ func NewHTTPServer(infra HTTPServerInfra) *HTTPServer {
 	}
 }
 
-func getMonitMessages(fns HealthFns) (msgs map[string]any, hasErr bool) {
+// getMonitMessages runs every health check under ctx. A failing check reports
+// a fixed "unhealthy": its cause goes to the log, with the check's name and
+// the request ID, never to the caller.
+func getMonitMessages(ctx context.Context, logger *slog.Logger, fns HealthFns) (msgs map[string]any, hasErr bool) {
 	msgs = make(map[string]any)
-	ctx := context.Background()
 	var err error
 	for key, fn := range fns {
 		msgs[key], err = fn(ctx)
 		if err != nil {
-			msgs[key] = fmt.Sprintf("%s", err)
+			logger.Error("health check failed",
+				"check", key, "request_id", middleware.RequestIDOrNew(ctx), "err", err)
+			msgs[key] = "unhealthy"
 			hasErr = true
 		}
 	}

@@ -92,7 +92,8 @@ func AuthMiddleware(
 
 			validation, err := validate(r.Context(), token)
 			if err != nil {
-				logger.Error("token validation failed", "err", err, "path", r.URL.Path)
+				logger.Error("token validation failed",
+					"request_id", GetRequestID(r.Context()), "err", err, "path", r.URL.Path)
 				writeUnauthorized(w)
 
 				return
@@ -105,7 +106,8 @@ func AuthMiddleware(
 					} else {
 						// Without the cookie from the service the session cannot be
 						// extended; the request itself stays authenticated.
-						logger.Error("token renewed without a Set-Cookie value, cookie not set", "path", r.URL.Path)
+						logger.Error("token renewed without a Set-Cookie value, cookie not set",
+							"request_id", GetRequestID(r.Context()), "path", r.URL.Path)
 					}
 				} else {
 					w.Header().Set(RenewedTokenHeader, validation.RenewedToken)

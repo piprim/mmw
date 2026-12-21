@@ -150,3 +150,35 @@ func TestEnvironment_IsDev(t *testing.T) {
 		})
 	}
 }
+
+func TestEnvironment_IsDevOrTesting(t *testing.T) {
+	tests := []struct {
+		env  Environment
+		want bool
+	}{
+		{EnvironmentDevelopment, true},
+		{EnvironmentTesting, true},
+		{EnvironmentStaging, false},
+		{EnvironmentProduction, false},
+		{EnvironmentFormation, false},
+		{Environment(""), false},
+		{Environment("unknown"), false},
+	}
+
+	for _, tt := range tests {
+		t.Run("environment '"+string(tt.env)+"'", func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.env.IsDevOrTesting())
+		})
+	}
+
+	t.Run("covers every EnvironmentValues()", func(t *testing.T) {
+		rows := make([]Environment, 0, len(tests))
+		for _, tt := range tests {
+			rows = append(rows, tt.env)
+		}
+
+		for _, env := range EnvironmentValues() {
+			assert.Contains(t, rows, env)
+		}
+	})
+}

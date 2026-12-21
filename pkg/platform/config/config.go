@@ -129,7 +129,7 @@ func (c *Context) readOverlay(env string) ([]byte, error) {
 		}
 
 		return decryptOverlay(encrypted, data, ids)
-	case env == EnvironmentDevelopment.String() || env == EnvironmentTesting.String():
+	case Environment(env).IsDevOrTesting():
 		return nil, nil
 	}
 

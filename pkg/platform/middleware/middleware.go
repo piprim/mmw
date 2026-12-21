@@ -3,6 +3,8 @@ package middleware
 import (
 	"context"
 	"net/http"
+
+	"github.com/google/uuid"
 )
 
 const maxAge = 7200 // Unit is second
@@ -25,4 +27,21 @@ func GetRequestID(ctx context.Context) string {
 	}
 
 	return id
+}
+
+// RequestIDOrNew returns the request ID of ctx, or a fresh UUID when it has
+// none (unit tests, in-process calls, a handler mounted outside pfserver), so
+// that a reference shown to a client is never empty.
+func RequestIDOrNew(ctx context.Context) string {
+	if id := GetRequestID(ctx); id != "" {
+		return id
+	}
+
+	return uuid.NewString()
+}
+
+// InternalErrorMessage is the only text a client receives for an internal
+// error: requestID is what links it to the cause in the logs.
+func InternalErrorMessage(requestID string) string {
+	return "internal error (ref " + requestID + ")"
 }

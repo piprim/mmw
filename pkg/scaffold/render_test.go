@@ -586,6 +586,12 @@ func TestRenderMatrix(t *testing.T) {
 				assertFileExists(t, dir, mod+"/cmd/"+s.name+"/main.go")
 				assertFileExists(t, dir, mod+"/.air.toml")
 				assertFileContains(t, dir, root, "func newHTTPServer(")
+				t.Run("the interceptor gets its option from the module's environment", func(t *testing.T) {
+					assertFileContains(t, dir, root, "pfconnect.WithInternalErrorDetail(cfg.Environment.IsDevOrTesting())")
+				})
+				t.Run("an unmapped domain code keeps its number in the cause", func(t *testing.T) {
+					assertFileContains(t, dir, mod+"/internal/adapters/inbound/connect/errors.go", "unmapped domain error code %d: %w")
+				})
 				assertFileContains(t, dir, root, "AuthSvc    defauth.AuthPrivateService")
 				assertFileContains(t, dir, mod+"/internal/infra/config/config.go", "conf.Server.Validate()")
 				assertFileNotContains(t, dir, mod+"/internal/infra/config/configs/default.toml", `allowed-origins = ["*"]`)

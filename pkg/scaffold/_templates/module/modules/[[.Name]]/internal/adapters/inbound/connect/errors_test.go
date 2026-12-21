@@ -2,6 +2,7 @@ package connect
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -30,6 +31,16 @@ func TestConnectErrorFrom(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("an unmapped code keeps its number in the cause", func(t *testing.T) {
+		cause := connectErrorFrom(&platform.DomainError{Code: 9999, Message: "boom"}).Unwrap()
+		if cause == nil || !strings.Contains(cause.Error(), "unmapped domain error code 9999") {
+			t.Errorf("Unwrap() = %v, want the unmapped code 9999", cause)
+		}
+		if domainErr, ok := errors.AsType[*platform.DomainError](cause); !ok || domainErr.Code != 9999 {
+			t.Errorf("the cause does not wrap the domain error with code 9999: %v", cause)
+		}
+	})
 
 	t.Run("a domain error carries a detail", func(t *testing.T) {
 		result := connectErrorFrom(&platform.DomainError{Code: platform.ErrorCode([[.Name]]def.ErrorCodeInvalidLabel), Message: "x"})

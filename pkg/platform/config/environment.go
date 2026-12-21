@@ -90,3 +90,10 @@ func (e *Environment) AppendText(b []byte) ([]byte, error) {
 func (e Environment) IsDev() bool {
 	return e == EnvironmentDevelopment
 }
+
+// IsDevOrTesting reports whether e is development or testing, the two
+// environments where placeholders and error details are acceptable. It is
+// fail-closed: any other value, the empty one included, answers false.
+func (e Environment) IsDevOrTesting() bool {
+	return e == EnvironmentDevelopment || e == EnvironmentTesting
+}

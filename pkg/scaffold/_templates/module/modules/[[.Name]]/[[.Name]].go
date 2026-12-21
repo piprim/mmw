@@ -168,7 +168,12 @@ func newEventRouter(infra Infrastructure) (*message.Router, error) {
 // middleware (every RPC needs a valid JWT), under its own path and under /api.
 func newHTTPServer(cfg *config.Config, infra Infrastructure, m *Module) *pfserver.HTTPServer {
 	mux := http.NewServeMux()
-	interceptors := connect.WithInterceptors(pfconnect.NewErrorLoggingInterceptor(infra.Logger))
+	// The interceptor logs every handler error with the request ID and hides
+	// internal ones from the client, except in development and testing.
+	interceptors := connect.WithInterceptors(pfconnect.NewErrorLoggingInterceptor(
+		infra.Logger,
+		pfconnect.WithInternalErrorDetail(cfg.Environment.IsDevOrTesting()),
+	))
 	authMiddleware := pfmiddleware.BearerAuthMiddleware(
 		connecthandler.NewTokenValidator(infra.AuthSvc),
 		infra.Logger,

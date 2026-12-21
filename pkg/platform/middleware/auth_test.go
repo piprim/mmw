@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -17,6 +18,70 @@ import (
 	. "github.com/piprim/mmw/pkg/platform/middleware"
 	"github.com/piprim/mmw/pkg/platform/sessioncookie"
 )
+
+const logRequestID = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+
+// serveLogged runs mw behind LoggingMiddleware, the way pfserver does, with
+// logRequestID as the incoming X-Request-ID, and returns the log output.
+func serveLogged(t *testing.T, req *http.Request, mw func(*slog.Logger) Middleware) string {
+	t.Helper()
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	req.Header.Set("X-Request-ID", logRequestID)
+	LoggingMiddleware(logger, false)(mw(logger)(next)).ServeHTTP(httptest.NewRecorder(), req)
+
+	return logs.String()
+}
+
+// assertLineHasRequestID finds the log line carrying msg and checks that the
+// same line carries logRequestID.
+func assertLineHasRequestID(t *testing.T, logs, level, msg string) {
+	t.Helper()
+
+	for line := range strings.SplitSeq(logs, "\n") {
+		if strings.Contains(line, msg) {
+			assert.Contains(t, line, "level="+level)
+			assert.Contains(t, line, "request_id="+logRequestID)
+
+			return
+		}
+	}
+
+	t.Errorf("no log line contains %q in:\n%s", msg, logs)
+}
+
+func TestAuthMiddleware_logsRequestID(t *testing.T) {
+	t.Run("token validation failed", func(t *testing.T) {
+		validate := func(context.Context, string) (TokenValidation, error) {
+			return TokenValidation{}, errors.New("auth service down")
+		}
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Header.Set("Authorization", "Bearer t")
+
+		logs := serveLogged(t, req, func(l *slog.Logger) Middleware { return AuthMiddleware(validate, l, nil) })
+
+		assertLineHasRequestID(t, logs, "ERROR", "token validation failed")
+	})
+
+	t.Run("token renewed without a Set-Cookie value", func(t *testing.T) {
+		cookie, err := sessioncookie.New(sessioncookie.Config{})
+		require.NoError(t, err)
+		validate := func(context.Context, string) (TokenValidation, error) {
+			return TokenValidation{UserID: uuid.New(), RenewedToken: "new"}, nil
+		}
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.AddCookie(&http.Cookie{Name: "__Secure-session", Value: "expired"})
+
+		logs := serveLogged(t, req, func(l *slog.Logger) Middleware {
+			return AuthMiddleware(validate, l, nil, WithSessionCookie(cookie))
+		})
+
+		assertLineHasRequestID(t, logs, "ERROR", "token renewed without a Set-Cookie value")
+	})
+}
 
 func TestBearerAuthMiddleware(t *testing.T) {
 	t.Run("valid token injects user ID into context", func(t *testing.T) {

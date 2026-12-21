@@ -21,7 +21,7 @@ func RequireSecret(env Environment, name, value string, placeholders ...string) 
 		return fmt.Errorf("%w: %s", ErrSecretEmpty, name)
 	}
 
-	if env != EnvironmentDevelopment && env != EnvironmentTesting && slices.Contains(placeholders, value) {
+	if !env.IsDevOrTesting() && slices.Contains(placeholders, value) {
 		return fmt.Errorf(
 			"%w: %s in %s; set a real value in the encrypted overlay or the environment variable",
 			ErrSecretPlaceholder, name, env,

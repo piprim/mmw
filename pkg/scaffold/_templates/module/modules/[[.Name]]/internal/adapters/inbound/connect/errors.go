@@ -2,6 +2,7 @@ package connect
 
 import (
 	"errors"
+	"fmt"
 
 	"connectrpc.com/connect"
 	"[[.PlatformPath]]/pkg/platform"
@@ -22,7 +23,9 @@ var domainConnectCodeMap = map[platform.ErrorCode]connect.Code{
 
 // connectErrorFrom converts an application error into a *connect.Error.
 // Domain errors get their Connect code and a typed commonv1.DomainError
-// detail; everything else becomes CodeInternal.
+// detail; everything else becomes CodeInternal, whose message the mmw
+// interceptor (pfconnect.NewErrorLoggingInterceptor) logs and hides from the
+// client outside development and testing.
 func connectErrorFrom(err error) *connect.Error {
 	domainErr, ok := errors.AsType[*platform.DomainError](mapper.DomainErrorFor(err))
 	if !ok {
@@ -31,7 +34,11 @@ func connectErrorFrom(err error) *connect.Error {
 
 	code, ok := domainConnectCodeMap[domainErr.Code]
 	if !ok {
-		code = connect.CodeInternal
+		// A mapping bug: the wrapped error keeps the code for the log.
+		return connect.NewError(
+			connect.CodeInternal,
+			fmt.Errorf("unmapped domain error code %d: %w", domainErr.Code, domainErr),
+		)
 	}
 
 	cerr := connect.NewError(code, errors.New(domainErr.Message))
