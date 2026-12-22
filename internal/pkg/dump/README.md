@@ -48,8 +48,13 @@ the load; an unknown table or column fails before any data query.
 ```yaml
 transform:
   acq_recherche:
-    geom: ST_SimplifyPreserveTopology(t.geom, 0.01)   # or NULL, left(t.notes, 200)…
+    geom: ST_Multi(ST_SimplifyPreserveTopology(t.geom, 0.01))   # or NULL, left(t.notes, 200)…
 ```
+
+The cast checks the type only: a value that breaks a `CHECK` constraint of
+the column still fails at load time. Here `ST_Multi` is needed because
+simplifying can turn a one-part `MULTIPOLYGON` into a `POLYGON`, which a
+geometry-type check rejects.
 
 An attach rule never follows the attached table's other FKs, and attached
 rows do not expand into non-attached children. A rule without a FK from
