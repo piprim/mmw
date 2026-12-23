@@ -933,6 +933,7 @@ three files.
 mmw new module [--template <dir>] [--var k=v]...   Scaffold a new module (TUI unless every --var is given)
 mmw new slice [MODULE] [--module <m>] [--template <dir>] [--var k=v]...   Add a slice to an existing module
 mmw check arch                            Validate architectural boundaries
+mmw check markers [MODULE]                Check the slice markers of one module, or of all
 mmw check files [--fix] [files...]        Check files for whitespace / EOF / size
 mmw check format [--fix] [files...]       Check Go formatting with gofumpt
 mmw check toml [files...]                 Check TOML syntax
@@ -1010,7 +1011,8 @@ snippet is inserted on the line before it and the marker stays:
 | `adapters/outbound/events/proto.go` | `// mmw:slice-event` |
 | `adapters/inbound/mapper/errors.go` | `// mmw:slice-error` |
 
-Keep the markers in hand edits and add new slices before them. Per-slice files
+Keep the markers in hand edits and add new slices before them.
+`mmw check markers` tells whether they are all there and well placed. Per-slice files
 (`<entity>_wiring.go`, `events/<entity>_events.go`, `mapper/<entity>_errors.go` (a sentinel table
 read by `DomainErrorFor`),
 `inproc/<entity>_contract_adapter.go`, `testhelpers/<entity>_fake.go`,
@@ -1036,6 +1038,36 @@ config. Two freshly generated slices of the same shape still trip it elsewhere
 ### `mmw check arch`
 
 Runs all architectural boundary validators (see `pkg/archtest`) and exits non-zero on failure. Used as a pre-commit hook via `mise run arch:check`.
+
+### `mmw check markers [MODULE]`
+
+Tells whether `mmw new slice` can wire an entity into a module: every
+`// mmw:slice-*` marker it needs is there and well placed. `MODULE` is a name or
+a path (`core`, `modules/core/`, `.`); without it every module is checked.
+The expected markers and names come from the snippets `mmw new slice` inserts.
+
+Each marker must:
+
+1. be there once, as a `//` comment alone on its line;
+2. sit directly inside `type Module struct` (`slice-field`) or directly inside a function body, before its `return` (the others);
+3. see every name its snippet uses (`mount`, `cfg`, …);
+4. come before `m` (`slice-wire`) or `names` (`slice-handler`) is handed over: what the slice adds afterwards would be missed.
+
+```
+$ mmw check markers
+auth: no markers, skipped
+modules/core/core.go:125: slice-wire: must come before m is passed to newHTTPServer
+modules/core/internal/adapters/outbound/events/proto.go: slice-event: missing
+notifications: no markers, skipped
+```
+
+A right module prints `core: ok`. It exits non-zero on any problem, and when a
+module does not parse. A module without any marker is skipped, unless it is
+named on the command line: then it fails.
+
+Known limits: types are not checked (a `mount` with other parameters passes), a
+marker moved to another function where its names are visible passes, and so does
+a module that lost all its markers, when every module is checked.
 
 ### `mmw check files [--fix] [files...]`
 

@@ -1,8 +1,6 @@
 package new
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/piprim/goplt"
@@ -47,21 +45,6 @@ func TestResolveModule(t *testing.T) {
 		got, _, err := resolveModule("", "", nil)
 		require.NoError(t, err)
 		assert.Empty(t, got)
-	})
-}
-
-func TestListModules(t *testing.T) {
-	t.Run("lists directories with a <name>.go, sorted", func(t *testing.T) {
-		root := t.TempDir()
-		for _, n := range []string{"b", "a"} {
-			require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", n), 0o755))
-			require.NoError(t, os.WriteFile(filepath.Join(root, "modules", n, n+".go"), nil, 0o600))
-		}
-		require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", "junk"), 0o755))
-
-		got, err := listModules(root)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"a", "b"}, got)
 	})
 }
 

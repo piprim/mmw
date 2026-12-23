@@ -25,8 +25,12 @@ type Detected struct {
 	PlatformPath  string // module path of mmw itself
 }
 
-// ShapeGateway is the slice shape that calls an external service.
-const ShapeGateway = "gateway"
+const (
+	// ShapeAggregate is the slice shape that stores and changes an entity.
+	ShapeAggregate = "aggregate"
+	// ShapeGateway is the slice shape that calls an external service.
+	ShapeGateway = "gateway"
+)
 
 const defaultPlatformPath = "github.com/piprim/mmw"
 
@@ -81,7 +85,7 @@ func (d Detected) Apply(vars map[string]any) {
 // accepts.
 func AllowedShapes(database bool) []string {
 	if database {
-		return []string{"aggregate", "read-model", ShapeGateway}
+		return []string{ShapeAggregate, "read-model", ShapeGateway}
 	}
 
 	return []string{ShapeGateway}
@@ -94,7 +98,7 @@ func ApplyShapeDefault(vars map[string]any) {
 		return
 	}
 	if database, _ := vars["Database"].(bool); database {
-		vars["Shape"] = "aggregate"
+		vars["Shape"] = ShapeAggregate
 	} else {
 		vars["Shape"] = ShapeGateway
 	}

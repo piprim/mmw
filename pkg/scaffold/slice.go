@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -48,6 +49,40 @@ func DetectModule(repoRoot, name string) (ModuleTraits, error) {
 		Database:   isDir(filepath.Join(dir, "internal", "infra", "persistence")),
 		Grpc:       isDir(filepath.Join(dir, "cmd", name)),
 	}, nil
+}
+
+// ListModules lists the directories under modules/ holding <dir>.go, sorted.
+func ListModules(repoRoot string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(repoRoot, "modules"))
+	if err != nil {
+		return nil, fmt.Errorf("list modules: %w", err)
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(repoRoot, "modules", e.Name(), e.Name()+".go")); err == nil {
+			out = append(out, e.Name())
+		}
+	}
+	slices.Sort(out)
+
+	return out, nil
+}
+
+// ModuleName reduces a module argument, a name or a path (modules/x/, ., ..),
+// to the module's name. Empty stays empty.
+func ModuleName(arg string) (string, error) {
+	if arg == "" {
+		return "", nil
+	}
+	abs, err := filepath.Abs(arg)
+	if err != nil {
+		return "", fmt.Errorf("module %q: %w", arg, err)
+	}
+
+	return filepath.Base(abs), nil
 }
 
 func isDir(path string) bool {

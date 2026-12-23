@@ -1,6 +1,7 @@
 package scaffold_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +67,33 @@ func TestDetectModule(t *testing.T) {
 		scaffold.ModuleTraits{Name: "x", ModulePath: "a/x", Database: true}.Apply(vars)
 		assert.Equal(t, map[string]any{"Name": "x", "ModulePath": "a/x", "Database": true, "Grpc": false}, vars)
 	})
+}
+
+func TestListModules(t *testing.T) {
+	t.Run("lists directories with a <name>.go, sorted", func(t *testing.T) {
+		root := t.TempDir()
+		for _, n := range []string{"b", "a"} {
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", n), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "modules", n, n+".go"), nil, 0o600))
+		}
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "modules", "junk"), 0o755))
+
+		got, err := scaffold.ListModules(root)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a", "b"}, got)
+	})
+}
+
+func TestModuleName(t *testing.T) {
+	for arg, want := range map[string]string{
+		"core": "core", "modules/core/": "core", ".": "scaffold", "": "",
+	} {
+		t.Run(fmt.Sprintf("%q", arg), func(t *testing.T) {
+			got, err := scaffold.ModuleName(arg)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
 }
 
 func TestMigrationStamps(t *testing.T) {

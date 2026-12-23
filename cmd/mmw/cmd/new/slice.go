@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -128,9 +127,9 @@ func runNewSlice(ctx context.Context, positional, moduleFlag, templatePath strin
 // askModule asks only for the module: goplt loads a stringChoice as not
 // required, so collectVars would skip the TUI for this one-variable manifest.
 func askModule(root string, m *goplt.Manifest) (string, error) {
-	modules, err := listModules(root)
+	modules, err := scaffold.ListModules(root)
 	if err != nil {
-		return "", err
+		return "", err //nolint:wrapcheck // ListModules says "list modules: …"
 	}
 	if len(modules) == 0 {
 		return "", fmt.Errorf("no module under %s/modules; create one with `mmw new module`", root)
@@ -166,36 +165,9 @@ func resolveModule(positional, flag string, varFlags []string) (name string, res
 		}
 		rest = append(rest, f)
 	}
-	v := cmp.Or(flag, positional, fromVar)
-	if v == "" {
-		return "", rest, nil
-	}
-	abs, err := filepath.Abs(v)
-	if err != nil {
-		return "", rest, fmt.Errorf("module %q: %w", v, err)
-	}
+	name, err = scaffold.ModuleName(cmp.Or(flag, positional, fromVar))
 
-	return filepath.Base(abs), rest, nil
-}
-
-// listModules lists the directories under modules/ holding <dir>.go, sorted.
-func listModules(root string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(root, "modules"))
-	if err != nil {
-		return nil, fmt.Errorf("list modules: %w", err)
-	}
-	var out []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(root, "modules", e.Name(), e.Name()+".go")); err == nil {
-			out = append(out, e.Name())
-		}
-	}
-	slices.Sort(out)
-
-	return out, nil
+	return name, rest, err //nolint:wrapcheck // ModuleName names the argument
 }
 
 // narrowShapes limits the Shape choices to what the module's database allows.

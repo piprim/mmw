@@ -11,6 +11,7 @@ func NewCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(NewArchCmd())
+	cmd.AddCommand(NewMarkersCmd())
 	cmd.AddCommand(NewFilesCmd())
 	cmd.AddCommand(NewFormatCmd())
 	cmd.AddCommand(NewTOMLCmd())
